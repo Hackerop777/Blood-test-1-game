@@ -1,0 +1,218 @@
+namespace skyforge
+
+// ---------------------------------------------------------------------------
+// Particles, afterimages, and floating damage popups (stored in flat buffer)
+// ---------------------------------------------------------------------------
+
+pub fn clear_vfx(mut s: [u8]) {
+    let i: u64 = 0u64
+    while i < PROJ_COUNT {
+        wr_i32(mut s, PROJ_BASE + i * PROJ_STRIDE + PR_KIND, 0)
+        i += 1u64
+    }
+    i = 0u64
+    while i < AFT_COUNT {
+        wr_i32(mut s, AFT_BASE + i * AFT_STRIDE + AF_ACTIVE, 0)
+        i += 1u64
+    }
+    i = 0u64
+    while i < PART_COUNT {
+        wr_i32(mut s, PART_BASE + i * PART_STRIDE + PT_ACTIVE, 0)
+        i += 1u64
+    }
+    i = 0u64
+    while i < POP_COUNT {
+        wr_i32(mut s, POP_BASE + i * POP_STRIDE + PP_ACTIVE, 0)
+        i += 1u64
+    }
+}
+
+pub fn spawn_particle(mut s: [u8], kind: i32, x: f32, y: f32, vx: f32, vy: f32, size: f32) {
+    let slot: u64 = PART_COUNT
+    let min_life: f32 = 2.0
+    let fallback: u64 = 0u64
+    let i: u64 = 0u64
+    while i < PART_COUNT {
+        let base: u64 = PART_BASE + i * PART_STRIDE
+        if rd_i32(s, base + PT_ACTIVE) == 0 {
+            slot = i
+            break
+        }
+        let lf: f32 = rd_f32(s, base + PT_LIFE)
+        if lf < min_life {
+            min_life = lf
+            fallback = i
+        }
+        i += 1u64
+    }
+    if slot == PART_COUNT { slot = fallback }
+    let b: u64 = PART_BASE + slot * PART_STRIDE
+    wr_i32(mut s, b + PT_ACTIVE, 1)
+    wr_i32(mut s, b + PT_KIND, kind)
+    wr_f32(mut s, b + PT_X, x)
+    wr_f32(mut s, b + PT_Y, y)
+    wr_f32(mut s, b + PT_VX, vx)
+    wr_f32(mut s, b + PT_VY, vy)
+    wr_f32(mut s, b + PT_SIZE, size)
+    wr_f32(mut s, b + PT_LIFE, 1.0)
+}
+
+pub fn spawn_burst(mut s: [u8], kind: i32, x: f32, y: f32, count: i32, speed: f32, size: f32) {
+    let k: i32 = 0
+    while k < count {
+        let vx: f32 = rng_range(mut s, 0.0 - speed, speed)
+        let vy: f32 = rng_range(mut s, 0.0 - speed * 1.1, speed * 0.8)
+        let sz: f32 = size * rng_range(mut s, 0.65, 1.35)
+        spawn_particle(mut s, kind, x, y, vx, vy, sz)
+        k += 1
+    }
+}
+
+pub fn spawn_dust(mut s: [u8], x: f32, y: f32, count: i32) {
+    let k: i32 = 0
+    while k < count {
+        let vx: f32 = rng_range(mut s, -3.4, 3.4)
+        let vy: f32 = rng_range(mut s, -1.8, -0.3)
+        let sz: f32 = rng_range(mut s, 5.0, 11.0)
+        spawn_particle(mut s, PK_DUST, x + rng_range(mut s, -14.0, 14.0), y - 2.0, vx, vy, sz)
+        k += 1
+    }
+}
+
+pub fn spawn_afterimage(mut s: [u8], owner: i32, x: f32, y: f32, facing: i32) {
+    let slot: u64 = 0u64
+    let min_a: f32 = 2.0
+    let i: u64 = 0u64
+    while i < AFT_COUNT {
+        let b: u64 = AFT_BASE + i * AFT_STRIDE
+        if rd_i32(s, b + AF_ACTIVE) == 0 {
+            slot = i
+            break
+        }
+        let a: f32 = rd_f32(s, b + AF_ALPHA)
+        if a < min_a {
+            min_a = a
+            slot = i
+        }
+        i += 1u64
+    }
+    let b: u64 = AFT_BASE + slot * AFT_STRIDE
+    wr_i32(mut s, b + AF_ACTIVE, 1)
+    wr_i32(mut s, b + AF_OWNER, owner)
+    wr_f32(mut s, b + AF_X, x)
+    wr_f32(mut s, b + AF_Y, y)
+    wr_f32(mut s, b + AF_ALPHA, 0.72)
+    wr_i32(mut s, b + AF_FACE, facing)
+}
+
+pub fn spawn_popup(mut s: [u8], x: f32, y: f32, dmg: i32, owner: i32) {
+    let slot: u64 = 0u64
+    let min_l: f32 = 2.0
+    let i: u64 = 0u64
+    while i < POP_COUNT {
+        let b: u64 = POP_BASE + i * POP_STRIDE
+        if rd_i32(s, b + PP_ACTIVE) == 0 {
+            slot = i
+            break
+        }
+        let l: f32 = rd_f32(s, b + PP_LIFE)
+        if l < min_l {
+            min_l = l
+            slot = i
+        }
+        i += 1u64
+    }
+    let b: u64 = POP_BASE + slot * POP_STRIDE
+    wr_i32(mut s, b + PP_ACTIVE, 1)
+    wr_f32(mut s, b + PP_X, x + rng_range(mut s, -12.0, 12.0))
+    wr_f32(mut s, b + PP_Y, y - 48.0)
+    wr_i32(mut s, b + PP_VAL, dmg)
+    wr_i32(mut s, b + PP_OWNER, owner)
+    wr_f32(mut s, b + PP_LIFE, 1.0)
+}
+
+pub fn tick_vfx(mut s: [u8]) {
+    let i: u64 = 0u64
+    while i < AFT_COUNT {
+        let b: u64 = AFT_BASE + i * AFT_STRIDE
+        if rd_i32(s, b + AF_ACTIVE) != 0 {
+            let a: f32 = rd_f32(s, b + AF_ALPHA) - 0.08
+            if a <= 0.0 {
+                wr_i32(mut s, b + AF_ACTIVE, 0)
+            } else {
+                wr_f32(mut s, b + AF_ALPHA, a)
+            }
+        }
+        i += 1u64
+    }
+
+    i = 0u64
+    while i < PART_COUNT {
+        let b: u64 = PART_BASE + i * PART_STRIDE
+        if rd_i32(s, b + PT_ACTIVE) != 0 {
+            let kind: i32 = rd_i32(s, b + PT_KIND)
+            let x: f32 = rd_f32(s, b + PT_X) + rd_f32(s, b + PT_VX)
+            let y: f32 = rd_f32(s, b + PT_Y) + rd_f32(s, b + PT_VY)
+            let vx: f32 = rd_f32(s, b + PT_VX)
+            let vy: f32 = rd_f32(s, b + PT_VY)
+            let sz: f32 = rd_f32(s, b + PT_SIZE)
+            let decay: f32 = 0.045
+            if kind == PK_RING {
+                decay = 0.075
+                sz += 7.5
+            } else if kind == PK_DUST {
+                vx *= 0.90
+                vy *= 0.88
+                sz += 0.35
+                decay = 0.048
+            } else if kind == PK_FIRE {
+                vx *= 0.94
+                vy -= 0.14
+                decay = 0.042
+            } else if kind == PK_BOLT {
+                vx *= 0.92
+                vy *= 0.92
+                decay = 0.070
+            } else if kind == PK_KO {
+                vx *= 0.95
+                vy *= 0.95
+                decay = 0.025
+            } else if kind == PK_SHIELD {
+                vx *= 0.93
+                vy += 0.25
+                decay = 0.050
+            } else {
+                vx *= 0.92
+                vy += 0.18
+                decay = 0.055
+            }
+            let lf: f32 = rd_f32(s, b + PT_LIFE) - decay
+            if lf <= 0.0 {
+                wr_i32(mut s, b + PT_ACTIVE, 0)
+            } else {
+                wr_f32(mut s, b + PT_X, x)
+                wr_f32(mut s, b + PT_Y, y)
+                wr_f32(mut s, b + PT_VX, vx)
+                wr_f32(mut s, b + PT_VY, vy)
+                wr_f32(mut s, b + PT_SIZE, sz)
+                wr_f32(mut s, b + PT_LIFE, lf)
+            }
+        }
+        i += 1u64
+    }
+
+    i = 0u64
+    while i < POP_COUNT {
+        let b: u64 = POP_BASE + i * POP_STRIDE
+        if rd_i32(s, b + PP_ACTIVE) != 0 {
+            let lf: f32 = rd_f32(s, b + PP_LIFE) - 0.028
+            if lf <= 0.0 {
+                wr_i32(mut s, b + PP_ACTIVE, 0)
+            } else {
+                wr_f32(mut s, b + PP_Y, rd_f32(s, b + PP_Y) - 1.35)
+                wr_f32(mut s, b + PP_LIFE, lf)
+            }
+        }
+        i += 1u64
+    }
+}

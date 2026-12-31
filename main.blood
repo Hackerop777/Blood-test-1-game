@@ -1,0 +1,38 @@
+namespace skyforge
+
+// ---------------------------------------------------------------------------
+// Public WebAssembly ABI exports (zero imports, zero unsafe, caps: [])
+// ---------------------------------------------------------------------------
+
+@export("sf_version")
+pub fn sf_version() -> u32 { 1u32 }
+
+@export("sf_state_size")
+pub fn sf_state_size() -> u32 { STATE_BYTES.to_u32() }
+
+@export("sf_init")
+pub fn sf_init(mut state: [u8], difficulty: u32, mode: u32, seed: u32) {
+    let m: i32 = if mode == 1u32 { MODE_PLAY } else { MODE_TITLE }
+    init_world(mut state, difficulty, m, seed)
+}
+
+@export("sf_step")
+pub fn sf_step(mut state: [u8], move_x: i32, move_y: i32, buttons: u32) {
+    step_world(mut state, move_x, move_y, buttons)
+}
+
+@export("sf_set_paused")
+pub fn sf_set_paused(mut state: [u8], paused: u32) {
+    let mode: i32 = rd_i32(state, H_MODE)
+    if paused != 0u32 && mode == MODE_PLAY {
+        wr_i32(mut state, H_MODE, MODE_PAUSED)
+    } else if paused == 0u32 && mode == MODE_PAUSED {
+        wr_i32(mut state, H_MODE, MODE_PLAY)
+    }
+}
+
+@export("sf_set_difficulty")
+pub fn sf_set_difficulty(mut state: [u8], difficulty: u32) {
+    let d: i32 = if difficulty > 2u32 { 2 } else { difficulty.to_i32() }
+    wr_i32(mut state, H_DIFF, d)
+}

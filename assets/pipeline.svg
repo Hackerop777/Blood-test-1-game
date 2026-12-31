@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 170" width="100%" role="img" aria-label="Animated Blood to WebAssembly architecture pipeline">
+  <defs>
+    <linearGradient id="pbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1122"/>
+      <stop offset="100%" stop-color="#141e38"/>
+    </linearGradient>
+    <linearGradient id="flow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ff6b2b"/>
+      <stop offset="50%" stop-color="#ffd166"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+  <rect width="1100" height="170" rx="18" fill="url(#pbg)" stroke="rgba(255,255,255,0.14)" stroke-width="2"/>
+
+  <!-- Connecting pulse beam -->
+  <line x1="210" y1="85" x2="890" y2="85" stroke="rgba(255,255,255,0.14)" stroke-width="3"/>
+  <circle cx="210" cy="85" r="5" fill="#ffd166">
+    <animate attributeName="cx" values="210;890" dur="3.2s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="3.2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="210" cy="85" r="4" fill="#22d3ee">
+    <animate attributeName="cx" values="210;890" dur="3.2s" begin="1.6s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.9;1" dur="3.2s" begin="1.6s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- Node 1 -->
+  <rect x="34" y="34" width="186" height="102" rx="14" fill="#17203d" stroke="#ff6b2b" stroke-width="2"/>
+  <text x="127" y="72" text-anchor="middle" font-family="ui-monospace,monospace" font-size="16" font-weight="900" fill="#ffd166">*.blood</text>
+  <text x="127" y="96" text-anchor="middle" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="700" fill="#cbd5e1">Physics • AI • VFX</text>
+  <text x="127" y="116" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" fill="#94a3b8">caps: [] • 0 unsafe</text>
+
+  <!-- Node 2 -->
+  <rect x="298" y="34" width="196" height="102" rx="14" fill="#17203d" stroke="#fbbf24" stroke-width="2"/>
+  <text x="396" y="72" text-anchor="middle" font-family="ui-monospace,monospace" font-size="15" font-weight="900" fill="#fde68a">skyforge.wasm</text>
+  <text x="396" y="96" text-anchor="middle" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="700" fill="#cbd5e1">wasm32-unknown</text>
+  <text x="396" y="116" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" fill="#94a3b8">58 KB • 0 imports</text>
+
+  <!-- Node 3 -->
+  <rect x="572" y="34" width="212" height="102" rx="14" fill="#17203d" stroke="#22d3ee" stroke-width="2"/>
+  <text x="678" y="72" text-anchor="middle" font-family="ui-monospace,monospace" font-size="15" font-weight="900" fill="#7dd3fc">5,120 B Buffer</text>
+  <text x="678" y="96" text-anchor="middle" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="700" fill="#cbd5e1">Int32 / Float32 View</text>
+  <text x="678" y="116" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" fill="#94a3b8">Zero-copy @ 60 Hz</text>
+
+  <!-- Node 4 -->
+  <rect x="862" y="34" width="204" height="102" rx="14" fill="#17203d" stroke="#a855f7" stroke-width="2"/>
+  <text x="964" y="72" text-anchor="middle" font-family="ui-sans-serif,system-ui,sans-serif" font-size="15" font-weight="900" fill="#e9d5ff">Web Host UI</text>
+  <text x="964" y="96" text-anchor="middle" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="700" fill="#cbd5e1">Canvas • Web Audio</text>
+  <text x="964" y="116" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" fill="#94a3b8">Touch • Keys • Pad</text>
+</svg>

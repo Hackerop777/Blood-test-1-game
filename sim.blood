@@ -1,0 +1,937 @@
+namespace skyforge
+
+// ---------------------------------------------------------------------------
+// Core 60 Hz platform fighter simulation (pure Blood, zero unsafe, zero FFI)
+// ---------------------------------------------------------------------------
+
+// Movement tuning
+priv const GRAVITY: f32 = 0.62
+priv const MAX_FALL: f32 = 15.5
+priv const FAST_FALL: f32 = 18.5
+priv const RUN_SPEED: f32 = 7.6
+priv const AIR_SPEED: f32 = 6.9
+priv const GND_ACCEL: f32 = 1.55
+priv const GND_FRIC: f32 = 0.78
+priv const AIR_ACCEL: f32 = 0.72
+priv const AIR_DRAG: f32 = 0.96
+priv const JUMP_VY: f32 = -13.6
+priv const DJUMP_VY: f32 = -12.2
+priv const DODGE_SPEED: f32 = 13.8
+
+// Frame data (60 Hz)
+priv const LIGHT_START: i32 = 3
+priv const LIGHT_ACTIVE: i32 = 6
+priv const LIGHT_END: i32 = 17
+
+priv const HEAVY_START: i32 = 9
+priv const HEAVY_ACTIVE: i32 = 8
+priv const HEAVY_END: i32 = 30
+
+priv const SUPER_START: i32 = 10
+priv const SUPER_END: i32 = 30
+
+priv const DODGE_FRAMES: i32 = 14
+priv const DODGE_CD: i32 = 24
+priv const GBREAK_FRAMES: i32 = 66
+priv const RESPAWN_INVULN: i32 = 96
+
+pub fn reset_fighter(mut s: [u8], idx: i32, x: f32, y: f32, facing: i32, stocks: i32) {
+    let b: u64 = f_base(idx)
+    wr_f32(mut s, b + F_X, x)
+    wr_f32(mut s, b + F_Y, y)
+    wr_f32(mut s, b + F_VX, 0.0)
+    wr_f32(mut s, b + F_VY, 0.0)
+    wr_i32(mut s, b + F_FACING, facing)
+    wr_i32(mut s, b + F_STATE, ST_IDLE)
+    wr_i32(mut s, b + F_STATE_F, 0)
+    wr_f32(mut s, b + F_DMG, 0.0)
+    wr_i32(mut s, b + F_STOCKS, stocks)
+    wr_f32(mut s, b + F_SHIELD, 100.0)
+    wr_f32(mut s, b + F_SUPER, 25.0)
+    wr_i32(mut s, b + F_GROUND, 0)
+    wr_i32(mut s, b + F_JUMPS, 2)
+    wr_i32(mut s, b + F_COYOTE, 0)
+    wr_i32(mut s, b + F_JBUF, 0)
+    wr_i32(mut s, b + F_ABUF, 0)
+    wr_i32(mut s, b + F_INVULN, 0)
+    wr_i32(mut s, b + F_HITSTUN, 0)
+    wr_i32(mut s, b + F_HFLASH, 0)
+    wr_i32(mut s, b + F_ATKHIT, 0)
+    wr_i32(mut s, b + F_DROP, 0)
+    wr_i32(mut s, b + F_DODGE_CD, 0)
+    wr_f32(mut s, b + F_DODGE_X, 0.0)
+    wr_f32(mut s, b + F_DODGE_Y, 0.0)
+    wr_i32(mut s, b + F_COMBO, 0)
+    wr_f32(mut s, b + F_SX, 1.0)
+    wr_f32(mut s, b + F_SY, 1.0)
+    wr_i32(mut s, b + F_AI_T, 0)
+    wr_i32(mut s, b + F_AI_GOAL, AI_IDLE)
+    wr_i32(mut s, b + F_AI_MX, 0)
+    wr_i32(mut s, b + F_AI_BTN, 0)
+    wr_i32(mut s, b + F_KOS, 0)
+
+    let hb: u64 = hb_base(idx)
+    wr_i32(mut s, hb + HB_ACTIVE, 0)
+}
+
+pub fn init_world(mut s: [u8], difficulty: u32, mode: i32, seed: u32) {
+    let i: u64 = 0u64
+    while i < STATE_WORDS {
+        wr_u32(mut s, i, 0u32)
+        i += 1u64
+    }
+    let d: i32 = if difficulty > 2u32 { 2 } else { difficulty.to_i32() }
+    wr_i32(mut s, H_MODE, mode)
+    wr_i32(mut s, H_WINNER, 0)
+    wr_i32(mut s, H_DIFF, d)
+    wr_i32(mut s, H_FRAME, 0)
+    wr_i32(mut s, H_HITSTOP, 0)
+    wr_f32(mut s, H_SHAKE, 0.0)
+    wr_f32(mut s, H_KO_FLASH, 0.0)
+    wr_i32(mut s, H_KO_SIDE, 0)
+    wr_u32(mut s, H_EVENTS, 0u32)
+    wr_u32(mut s, H_RNG, if seed == 0u32 { 0x1357_9bdfu32 } else { seed })
+    wr_i32(mut s, H_MATCH_F, 0)
+    // Short 2-second 3-2-1 style intro only in active matches; title demo fights immediately
+    wr_i32(mut s, H_COUNTDOWN, if mode == MODE_PLAY { 135 } else { 0 })
+    wr_f32(mut s, H_CAM_X, 640.0)
+    wr_f32(mut s, H_CAM_Y, 405.0)
+    wr_f32(mut s, H_CAM_ZOOM, 1.0)
+    wr_f32(mut s, H_STAGE_L, MAIN_LEFT)
+    wr_f32(mut s, H_STAGE_R, MAIN_RIGHT)
+    wr_f32(mut s, H_STAGE_T, MAIN_TOP)
+
+    reset_fighter(mut s, 0, 440.0, MAIN_TOP, 1, 3)
+    reset_fighter(mut s, 1, 840.0, MAIN_TOP, -1, 3)
+    if mode == MODE_TITLE {
+        wr_f32(mut s, F1_BASE + F_SUPER, 75.0)
+        wr_f32(mut s, F2_BASE + F_SUPER, 75.0)
+    }
+    wr_i32(mut s, F1_BASE + F_GROUND, 1)
+    wr_i32(mut s, F2_BASE + F_GROUND, 1)
+    clear_vfx(mut s)
+}
+
+priv fn spawn_projectile(mut s: [u8], owner_idx: i32, kind: i32, x: f32, y: f32, vx: f32, vy: f32, radius: f32, life: i32) {
+    let slot: u64 = 0u64
+    let min_l: i32 = 99999
+    let i: u64 = 0u64
+    while i < PROJ_COUNT {
+        let b: u64 = PROJ_BASE + i * PROJ_STRIDE
+        if rd_i32(s, b + PR_KIND) == 0 {
+            slot = i
+            break
+        }
+        let l: i32 = rd_i32(s, b + PR_LIFE)
+        if l < min_l {
+            min_l = l
+            slot = i
+        }
+        i += 1u64
+    }
+    let b: u64 = PROJ_BASE + slot * PROJ_STRIDE
+    wr_i32(mut s, b + PR_KIND, kind)
+    wr_i32(mut s, b + PR_OWNER, owner_idx + 1)
+    wr_f32(mut s, b + PR_X, x)
+    wr_f32(mut s, b + PR_Y, y)
+    wr_f32(mut s, b + PR_VX, vx)
+    wr_f32(mut s, b + PR_VY, vy)
+    wr_f32(mut s, b + PR_RAD, radius)
+    wr_i32(mut s, b + PR_LIFE, life)
+}
+
+priv fn set_state(mut s: [u8], b: u64, st: i32) {
+    wr_i32(mut s, b + F_STATE, st)
+    wr_i32(mut s, b + F_STATE_F, 0)
+    wr_i32(mut s, b + F_ATKHIT, 0)
+}
+
+priv fn add_shake(mut s: [u8], amt: f32) {
+    let cur: f32 = rd_f32(s, H_SHAKE)
+    if amt > cur {
+        wr_f32(mut s, H_SHAKE, min_f32(amt, 24.0))
+    }
+}
+
+priv fn add_super(mut s: [u8], b: u64, amt: f32) {
+    let cur: f32 = rd_f32(s, b + F_SUPER)
+    wr_f32(mut s, b + F_SUPER, clamp_f32(cur + amt, 0.0, 100.0))
+}
+
+priv fn apply_hit(
+    mut s: [u8],
+    attacker_idx: i32,
+    victim_idx: i32,
+    dmg: f32,
+    base_kb: f32,
+    kb_scale: f32,
+    dir_x: f32,
+    dir_y: f32,
+    hit_x: f32,
+    hit_y: f32,
+    kind: i32,
+) {
+    let vb: u64 = f_base(victim_idx)
+    let ab: u64 = f_base(attacker_idx)
+    let vst: i32 = rd_i32(s, vb + F_STATE)
+    let inv: i32 = rd_i32(s, vb + F_INVULN)
+    if inv > 0 || vst == ST_RESPAWN {
+        return
+    }
+
+    let vx_pos: f32 = rd_f32(s, vb + F_X)
+    let vy_pos: f32 = rd_f32(s, vb + F_Y) - 36.0
+
+    // Check active shield block
+    if vst == ST_SHIELD && rd_f32(s, vb + F_SHIELD) > 0.0 {
+        let chip: f32 = dmg * 0.14
+        let new_sh: f32 = rd_f32(s, vb + F_SHIELD) - (dmg * 2.2 + 7.0)
+        wr_f32(mut s, vb + F_DMG, clamp_f32(rd_f32(s, vb + F_DMG) + chip, 0.0, 999.0))
+        wr_f32(mut s, vb + F_VX, dir_x * (3.2 + base_kb * 0.25))
+        add_super(mut s, ab, dmg * 0.55)
+        add_super(mut s, vb, dmg * 0.45)
+        spawn_burst(mut s, PK_SHIELD, hit_x, hit_y, 7, 5.2, 6.0)
+        spawn_particle(mut s, PK_RING, hit_x, hit_y, 0.0, 0.0, 12.0)
+
+        if new_sh <= 0.0 {
+            wr_f32(mut s, vb + F_SHIELD, 0.0)
+            set_state(mut s, vb, ST_GUARD_BREAK)
+            wr_i32(mut s, vb + F_HITSTUN, GBREAK_FRAMES)
+            wr_f32(mut s, vb + F_VY, -6.5)
+            wr_i32(mut s, vb + F_GROUND, 0)
+            wr_i32(mut s, H_HITSTOP, 6)
+            add_shake(mut s, 12.0)
+            spawn_burst(mut s, PK_SHIELD, vx_pos, vy_pos, 16, 8.5, 9.0)
+            emit_event(mut s, EV_GBREAK)
+        } else {
+            wr_f32(mut s, vb + F_SHIELD, new_sh)
+            wr_i32(mut s, H_HITSTOP, 2)
+            add_shake(mut s, 3.5)
+            emit_event(mut s, EV_BLOCK)
+        }
+        return
+    }
+
+    let old_dmg: f32 = rd_f32(s, vb + F_DMG)
+    let new_dmg: f32 = clamp_f32(old_dmg + dmg, 0.0, 999.0)
+    wr_f32(mut s, vb + F_DMG, new_dmg)
+
+    // Brawlhalla-style exponential/linear knockback scaling with damage %
+    let power: f32 = base_kb + (new_dmg * kb_scale) + (new_dmg * new_dmg * kb_scale * 0.0022)
+    let len: f32 = std.f32.sqrt(dir_x * dir_x + dir_y * dir_y)
+    let nx: f32 = if len > 0.001 { dir_x / len } else { 1.0 }
+    let ny: f32 = if len > 0.001 { dir_y / len } else { -0.5 }
+    wr_f32(mut s, vb + F_VX, nx * power)
+    wr_f32(mut s, vb + F_VY, ny * power)
+    wr_i32(mut s, vb + F_GROUND, 0)
+    wr_i32(mut s, vb + F_COYOTE, 0)
+    wr_i32(mut s, vb + F_HFLASH, 7)
+    wr_f32(mut s, vb + F_SX, 1.32)
+    wr_f32(mut s, vb + F_SY, 0.72)
+
+    let stun: i32 = (7.0 + power * 1.15).to_i32()
+    if stun > 52 { stun = 52 }
+    set_state(mut s, vb, ST_HITSTUN)
+    wr_i32(mut s, vb + F_HITSTUN, stun)
+    wr_i32(mut s, hb_base(victim_idx) + HB_ACTIVE, 0)
+
+    // Super charge rewards both offense and resilience
+    if kind != 3 {
+        add_super(mut s, ab, dmg * 1.45 + 3.0)
+    }
+    add_super(mut s, vb, dmg * 0.9 + 2.0)
+
+    // Hitstop, camera shake, VFX burst, damage popup
+    let stop_f: i32 = if kind == 3 { 6 } else if kind == 2 { 4 } else { 2 }
+    let shk: f32 = if kind == 3 { 15.0 } else if kind == 2 { 9.0 } else { 4.2 }
+    wr_i32(mut s, H_HITSTOP, stop_f)
+    add_shake(mut s, shk)
+
+    let pk: i32 = if attacker_idx == 0 { PK_FIRE } else { PK_BOLT }
+    let npart: i32 = if kind == 3 { 22 } else if kind == 2 { 13 } else { 7 }
+    spawn_burst(mut s, pk, hit_x, hit_y, npart, if kind == 3 { 10.5 } else { 7.5 }, if kind == 3 { 9.0 } else { 6.0 })
+    spawn_burst(mut s, PK_SPARK, hit_x, hit_y, if kind == 3 { 10 } else { 5 }, 9.0, 4.5)
+    spawn_particle(mut s, PK_RING, hit_x, hit_y, 0.0, 0.0, if kind == 3 { 26.0 } else if kind == 2 { 16.0 } else { 10.0 })
+    spawn_popup(mut s, hit_x, hit_y, dmg.to_i32(), attacker_idx + 1)
+
+    if kind == 3 {
+        emit_event(mut s, EV_SUPER_HIT)
+    } else if kind == 2 {
+        emit_event(mut s, EV_HIT_H)
+    } else {
+        emit_event(mut s, EV_HIT_L)
+    }
+}
+
+priv fn do_jump(mut s: [u8], b: u64, x: f32, y: f32, is_double: bool) {
+    wr_f32(mut s, b + F_VY, if is_double { DJUMP_VY } else { JUMP_VY })
+    wr_i32(mut s, b + F_GROUND, 0)
+    wr_i32(mut s, b + F_COYOTE, 0)
+    wr_i32(mut s, b + F_JBUF, 0)
+    wr_f32(mut s, b + F_SX, 0.76)
+    wr_f32(mut s, b + F_SY, 1.28)
+    set_state(mut s, b, ST_AIR)
+    if is_double {
+        let j: i32 = rd_i32(s, b + F_JUMPS)
+        if j > 0 { wr_i32(mut s, b + F_JUMPS, j - 1) }
+        spawn_particle(mut s, PK_RING, x, y - 4.0, 0.0, 0.0, 12.0)
+        spawn_dust(mut s, x, y, 5)
+        emit_event(mut s, EV_DJUMP)
+    } else {
+        wr_i32(mut s, b + F_JUMPS, 1)
+        spawn_dust(mut s, x, y, 6)
+        emit_event(mut s, EV_JUMP)
+    }
+}
+
+priv fn trigger_attack(mut s: [u8], idx: i32, kind: i32, mx: i32) {
+    let b: u64 = f_base(idx)
+    if mx > 18 {
+        wr_i32(mut s, b + F_FACING, 1)
+    } else if mx < -18 {
+        wr_i32(mut s, b + F_FACING, -1)
+    }
+    wr_i32(mut s, b + F_ABUF, 0)
+    if kind == 1 {
+        let next_combo: i32 = if rd_i32(s, b + F_COMBO) == 0 { 1 } else { 0 }
+        wr_i32(mut s, b + F_COMBO, next_combo)
+        set_state(mut s, b, ST_LIGHT)
+        let f: f32 = rd_i32(s, b + F_FACING).to_f32()
+        wr_f32(mut s, b + F_VX, rd_f32(s, b + F_VX) * 0.4 + f * 3.0)
+        emit_event(mut s, EV_SWING_L)
+    } else if kind == 2 {
+        set_state(mut s, b, ST_HEAVY)
+        let f: f32 = rd_i32(s, b + F_FACING).to_f32()
+        wr_f32(mut s, b + F_VX, rd_f32(s, b + F_VX) * 0.35 + f * 4.4)
+        wr_f32(mut s, b + F_SX, 1.18)
+        wr_f32(mut s, b + F_SY, 0.86)
+        emit_event(mut s, EV_SWING_H)
+    } else if kind == 3 && rd_f32(s, b + F_SUPER) >= 100.0 {
+        wr_f32(mut s, b + F_SUPER, 0.0)
+        set_state(mut s, b, ST_SUPER)
+        wr_i32(mut s, b + F_INVULN, 12)
+        wr_f32(mut s, b + F_VX, 0.0)
+        wr_f32(mut s, b + F_VY, min_f32(rd_f32(s, b + F_VY), 0.0) - 2.0)
+        add_shake(mut s, 6.5)
+        let pk: i32 = if idx == 0 { PK_FIRE } else { PK_BOLT }
+        spawn_burst(mut s, pk, rd_f32(s, b + F_X), rd_f32(s, b + F_Y) - 36.0, 12, 6.0, 7.0)
+        spawn_particle(mut s, PK_RING, rd_f32(s, b + F_X), rd_f32(s, b + F_Y) - 36.0, 0.0, 0.0, 18.0)
+        emit_event(mut s, EV_SUPER_CAST)
+    }
+}
+
+priv fn step_fighter(mut s: [u8], idx: i32, move_x: i32, move_y: i32, btn: u32, prev_btn: u32) {
+    let b: u64 = f_base(idx)
+    let hb: u64 = hb_base(idx)
+    wr_i32(mut s, hb + HB_ACTIVE, 0)
+
+    let pressed: u32 = btn & (prev_btn ^ 0xffff_ffffu32)
+    let x: f32 = rd_f32(s, b + F_X)
+    let y: f32 = rd_f32(s, b + F_Y)
+    let vx: f32 = rd_f32(s, b + F_VX)
+    let vy: f32 = rd_f32(s, b + F_VY)
+    let facing: i32 = rd_i32(s, b + F_FACING)
+    let st: i32 = rd_i32(s, b + F_STATE)
+    let sf: i32 = rd_i32(s, b + F_STATE_F) + 1
+    let ground: i32 = rd_i32(s, b + F_GROUND)
+    let inv: i32 = rd_i32(s, b + F_INVULN)
+    let hflash: i32 = rd_i32(s, b + F_HFLASH)
+    let dcd: i32 = rd_i32(s, b + F_DODGE_CD)
+    let drop_t: i32 = rd_i32(s, b + F_DROP)
+
+    wr_i32(mut s, b + F_STATE_F, sf)
+    if inv > 0 { wr_i32(mut s, b + F_INVULN, inv - 1) }
+    if hflash > 0 { wr_i32(mut s, b + F_HFLASH, hflash - 1) }
+    if dcd > 0 { wr_i32(mut s, b + F_DODGE_CD, dcd - 1) }
+    if drop_t > 0 { wr_i32(mut s, b + F_DROP, drop_t - 1) }
+
+    // Smooth squash & stretch return to (1, 1)
+    let sx: f32 = rd_f32(s, b + F_SX)
+    let sy: f32 = rd_f32(s, b + F_SY)
+    wr_f32(mut s, b + F_SX, sx + (1.0 - sx) * 0.22)
+    wr_f32(mut s, b + F_SY, sy + (1.0 - sy) * 0.22)
+
+    // Slow passive super charge during fight
+    if rd_i32(s, H_COUNTDOWN) <= 0 && rd_i32(s, H_MODE) != MODE_OVER {
+        add_super(mut s, b, 0.055)
+    }
+
+    // Coyote timer
+    let coy: i32 = rd_i32(s, b + F_COYOTE)
+    if ground == 1 {
+        wr_i32(mut s, b + F_COYOTE, 7)
+    } else if coy > 0 {
+        wr_i32(mut s, b + F_COYOTE, coy - 1)
+    }
+
+    // Input buffering (Jump & Attacks)
+    let jbuf: i32 = rd_i32(s, b + F_JBUF)
+    if (pressed & BTN_JUMP) != 0u32 {
+        wr_i32(mut s, b + F_JBUF, 7)
+    } else if jbuf > 0 {
+        wr_i32(mut s, b + F_JBUF, jbuf - 1)
+    }
+
+    let abuf: i32 = rd_i32(s, b + F_ABUF)
+    if (pressed & BTN_SUPER) != 0u32 && rd_f32(s, b + F_SUPER) >= 100.0 {
+        wr_i32(mut s, b + F_ABUF, 3)
+    } else if (pressed & BTN_HEAVY) != 0u32 {
+        wr_i32(mut s, b + F_ABUF, 2)
+    } else if (pressed & BTN_LIGHT) != 0u32 {
+        wr_i32(mut s, b + F_ABUF, 1)
+    } else if abuf > 0 && st != ST_HITSTUN && st != ST_GUARD_BREAK && st != ST_DODGE {
+        // Clear attack buffer gently after a few frames if unused
+        if sf > 8 { wr_i32(mut s, b + F_ABUF, 0) }
+    }
+
+    // Shield regen when not actively shielding or broken
+    if st != ST_SHIELD && st != ST_GUARD_BREAK {
+        let sh: f32 = rd_f32(s, b + F_SHIELD)
+        wr_f32(mut s, b + F_SHIELD, clamp_f32(sh + 0.30, 0.0, 100.0))
+    }
+
+    // Normalized analog horizontal input (-1.0 .. 1.0) with small deadzone
+    let mx_f: f32 = clamp_f32(move_x.to_f32() / 100.0, -1.0, 1.0)
+    if abs_f32(mx_f) < 0.14 { mx_f = 0.0 }
+    let down_held: bool = (btn & BTN_DOWN) != 0u32 || move_y > 58
+
+    // Respawn halo state: float at top center until moving or timer expires
+    if st == ST_RESPAWN {
+        wr_f32(mut s, b + F_VX, 0.0)
+        wr_f32(mut s, b + F_VY, 0.0)
+        if sf > 54 || abs_f32(mx_f) > 0.25 || btn != 0u32 {
+            set_state(mut s, b, ST_AIR)
+            wr_i32(mut s, b + F_INVULN, RESPAWN_INVULN)
+            wr_i32(mut s, b + F_JUMPS, 2)
+        }
+        return
+    }
+
+    // Guard break stun
+    if st == ST_GUARD_BREAK {
+        let hs: i32 = rd_i32(s, b + F_HITSTUN) - 1
+        wr_i32(mut s, b + F_HITSTUN, hs)
+        vx *= if ground == 1 { 0.85 } else { 0.98 }
+        vy = min_f32(vy + GRAVITY, MAX_FALL)
+        if hs <= 0 {
+            wr_f32(mut s, b + F_SHIELD, 45.0)
+            set_state(mut s, b, if ground == 1 { ST_IDLE } else { ST_AIR })
+        }
+    } else if st == ST_HITSTUN {
+        let hs: i32 = rd_i32(s, b + F_HITSTUN) - 1
+        wr_i32(mut s, b + F_HITSTUN, hs)
+        // Slight DI influence in hitstun
+        vx += mx_f * 0.12
+        if ground == 1 {
+            vx *= 0.90
+        } else {
+            vx *= 0.988
+        }
+        vy = min_f32(vy + GRAVITY * 0.86, MAX_FALL)
+        if (sf % 3) == 0 && (abs_f32(vx) + abs_f32(vy)) > 9.5 {
+            spawn_particle(mut s, PK_DUST, x, y - 34.0, 0.0 - vx * 0.1, 0.0 - vy * 0.1, 8.0)
+        }
+        if hs <= 0 {
+            set_state(mut s, b, if ground == 1 { ST_IDLE } else { ST_AIR })
+        }
+    } else if st == ST_DODGE {
+        if (sf % 2) == 0 {
+            spawn_afterimage(mut s, idx + 1, x, y, facing)
+        }
+        vx = rd_f32(s, b + F_DODGE_X) * (if sf > 9 { 0.45 } else { 1.0 })
+        vy = rd_f32(s, b + F_DODGE_Y) * (if sf > 9 { 0.35 } else { 1.0 })
+        if sf >= DODGE_FRAMES {
+            set_state(mut s, b, if ground == 1 { ST_IDLE } else { ST_AIR })
+            wr_f32(mut s, b + F_VX, vx * 0.5)
+        }
+    } else if st == ST_LIGHT {
+        if ground == 1 { vx *= GND_FRIC } else { vx = clamp_f32(vx + mx_f * AIR_ACCEL * 0.5, 0.0 - AIR_SPEED, AIR_SPEED) }
+        vy = min_f32(vy + GRAVITY, if down_held && vy > 0.0 { FAST_FALL } else { MAX_FALL })
+        if sf >= LIGHT_START && sf < LIGHT_START + LIGHT_ACTIVE {
+            let dir: f32 = facing.to_f32()
+            let prog: f32 = (sf - LIGHT_START).to_f32() / LIGHT_ACTIVE.to_f32()
+            wr_i32(mut s, hb + HB_ACTIVE, 1)
+            wr_f32(mut s, hb + HB_X, x + dir * 44.0)
+            wr_f32(mut s, hb + HB_Y, y - 38.0)
+            wr_f32(mut s, hb + HB_HW, 30.0)
+            wr_f32(mut s, hb + HB_HH, 24.0)
+            wr_i32(mut s, hb + HB_KIND, 1)
+            wr_f32(mut s, hb + HB_AGE, prog)
+        }
+        if sf >= LIGHT_END {
+            set_state(mut s, b, if ground == 1 { ST_IDLE } else { ST_AIR })
+        }
+    } else if st == ST_HEAVY {
+        if ground == 1 { vx *= 0.80 } else { vx = clamp_f32(vx + mx_f * AIR_ACCEL * 0.4, 0.0 - AIR_SPEED, AIR_SPEED) }
+        vy = min_f32(vy + GRAVITY, if down_held && vy > 0.0 { FAST_FALL } else { MAX_FALL })
+        if sf >= HEAVY_START && sf < HEAVY_START + HEAVY_ACTIVE {
+            let dir: f32 = facing.to_f32()
+            let prog: f32 = (sf - HEAVY_START).to_f32() / HEAVY_ACTIVE.to_f32()
+            wr_i32(mut s, hb + HB_ACTIVE, 1)
+            wr_f32(mut s, hb + HB_X, x + dir * 56.0)
+            wr_f32(mut s, hb + HB_Y, y - 40.0)
+            wr_f32(mut s, hb + HB_HW, 42.0)
+            wr_f32(mut s, hb + HB_HH, 36.0)
+            wr_i32(mut s, hb + HB_KIND, 2)
+            wr_f32(mut s, hb + HB_AGE, prog)
+        }
+        if sf >= HEAVY_END {
+            set_state(mut s, b, if ground == 1 { ST_IDLE } else { ST_AIR })
+        }
+    } else if st == ST_SUPER {
+        if ground == 1 { vx *= 0.72 } else { vx *= 0.90 }
+        vy = min_f32(vy + GRAVITY * 0.35, 5.0)
+        // Spawn signature projectile on release frame
+        if sf == SUPER_START {
+            let dir: f32 = facing.to_f32()
+            if idx == 0 {
+                // Ignis: Solar Meteor fireball
+                spawn_projectile(mut s, 0, 1, x + dir * 48.0, y - 40.0, dir * 13.8, -0.8, 28.0, 92)
+                spawn_burst(mut s, PK_FIRE, x + dir * 38.0, y - 40.0, 14, 7.0, 8.0)
+            } else {
+                // Volt: Tempest Bolt lightning lance
+                spawn_projectile(mut s, 1, 2, x + dir * 52.0, y - 38.0, dir * 18.5, 0.0, 24.0, 68)
+                spawn_burst(mut s, PK_BOLT, x + dir * 40.0, y - 38.0, 14, 8.0, 7.0)
+            }
+            wr_f32(mut s, b + F_VX, 0.0 - dir * 5.0)
+            add_shake(mut s, 8.0)
+        }
+        if sf >= SUPER_END {
+            set_state(mut s, b, if ground == 1 { ST_IDLE } else { ST_AIR })
+        }
+    } else {
+        // Free states: IDLE, RUN, AIR, SHIELD
+        let def_held: bool = (btn & BTN_DEFEND) != 0u32
+        let def_pressed: bool = (pressed & BTN_DEFEND) != 0u32
+
+        // Directional Dodge when pressing defend with movement (or in midair)
+        if def_pressed && dcd == 0 && (abs_f32(mx_f) > 0.25 || ground == 0) {
+            let dx: f32 = if abs_f32(mx_f) > 0.2 { (if mx_f > 0.0 { 1.0 } else { -1.0 }) } else { facing.to_f32() }
+            let dy: f32 = if move_y < -45 { -0.55 } else if move_y > 45 && ground == 0 { 0.45 } else { 0.0 }
+            let l: f32 = std.f32.sqrt(dx * dx + dy * dy)
+            wr_f32(mut s, b + F_DODGE_X, (dx / l) * DODGE_SPEED)
+            wr_f32(mut s, b + F_DODGE_Y, (dy / l) * DODGE_SPEED)
+            wr_i32(mut s, b + F_INVULN, DODGE_FRAMES)
+            wr_i32(mut s, b + F_DODGE_CD, DODGE_CD)
+            set_state(mut s, b, ST_DODGE)
+            spawn_afterimage(mut s, idx + 1, x, y, facing)
+            emit_event(mut s, EV_DODGE)
+        } else if def_held && ground == 1 && rd_f32(s, b + F_SHIELD) > 5.0 {
+            set_state(mut s, b, ST_SHIELD)
+            vx *= 0.70
+            wr_f32(mut s, b + F_SHIELD, clamp_f32(rd_f32(s, b + F_SHIELD) - 0.34, 0.0, 100.0))
+            if rd_f32(s, b + F_SHIELD) <= 0.0 {
+                set_state(mut s, b, ST_GUARD_BREAK)
+                wr_i32(mut s, b + F_HITSTUN, GBREAK_FRAMES)
+                emit_event(mut s, EV_GBREAK)
+            }
+        } else {
+            // Check buffered attacks
+            let req_atk: i32 = rd_i32(s, b + F_ABUF)
+            if req_atk != 0 {
+                trigger_attack(mut s, idx, req_atk, move_x)
+                vx = rd_f32(s, b + F_VX)
+                vy = rd_f32(s, b + F_VY)
+            } else {
+                // Soft-platform drop-through
+                if ground == 1 && down_held && y < MAIN_TOP - 8.0 {
+                    wr_i32(mut s, b + F_DROP, 14)
+                    wr_i32(mut s, b + F_GROUND, 0)
+                    ground = 0
+                    y += 3.0
+                    vy = 2.6
+                }
+
+                // Buffered Jump / Coyote Time / Double Jump
+                if rd_i32(s, b + F_JBUF) > 0 {
+                    if ground == 1 || rd_i32(s, b + F_COYOTE) > 0 {
+                        do_jump(mut s, b, x, y, false)
+                        vy = rd_f32(s, b + F_VY)
+                        ground = 0
+                    } else if rd_i32(s, b + F_JUMPS) > 0 {
+                        do_jump(mut s, b, x, y, true)
+                        vy = rd_f32(s, b + F_VY)
+                    }
+                }
+
+                // Horizontal acceleration & turning
+                if mx_f != 0.0 {
+                    let new_face: i32 = if mx_f > 0.0 { 1 } else { -1 }
+                    wr_i32(mut s, b + F_FACING, new_face)
+                    let target: f32 = mx_f * (if ground == 1 { RUN_SPEED } else { AIR_SPEED })
+                    let accel: f32 = if ground == 1 { GND_ACCEL } else { AIR_ACCEL }
+                    if vx < target {
+                        vx = min_f32(vx + accel, target)
+                    } else if vx > target {
+                        vx = max_f32(vx - accel, target)
+                    }
+                } else {
+                    if ground == 1 {
+                        vx *= GND_FRIC
+                        if abs_f32(vx) < 0.12 { vx = 0.0 }
+                    } else {
+                        vx *= AIR_DRAG
+                    }
+                }
+
+                // Gravity & fast fall
+                let term: f32 = if down_held && ground == 0 && vy > 0.0 { FAST_FALL } else { MAX_FALL }
+                let g: f32 = if down_held && ground == 0 && vy > 0.0 { GRAVITY * 1.65 } else { GRAVITY }
+                vy = min_f32(vy + g, term)
+
+                // Update locomotion state
+                let cur_st: i32 = rd_i32(s, b + F_STATE)
+                if cur_st == ST_IDLE || cur_st == ST_RUN || cur_st == ST_AIR || cur_st == ST_SHIELD {
+                    let want_st: i32 = if ground == 0 {
+                        ST_AIR
+                    } else if abs_f32(vx) > 0.45 {
+                        ST_RUN
+                    } else {
+                        ST_IDLE
+                    }
+                    if want_st != cur_st {
+                        set_state(mut s, b, want_st)
+                    }
+                }
+            }
+        }
+    }
+
+    // Integrate motion and resolve stage + pass-through platforms
+    let prev_y: f32 = y
+    x += vx
+    y += vy
+    let landed: bool = false
+
+    // Main solid island deck (top landing + gentle side wall push)
+    if x + BODY_HW > MAIN_LEFT && x - BODY_HW < MAIN_RIGHT {
+        if vy >= 0.0 && prev_y <= MAIN_TOP + 10.0 && y >= MAIN_TOP {
+            y = MAIN_TOP
+            if ground == 0 && vy > 3.5 { landed = true }
+            vy = 0.0
+            ground = 1
+            wr_i32(mut s, b + F_JUMPS, 2)
+        } else if prev_y > MAIN_TOP + 10.0 && y - BODY_H < MAIN_TOP + MAIN_THICK && y > MAIN_TOP {
+            // Keep fighters outside solid rock side walls
+            if x < (MAIN_LEFT + MAIN_RIGHT) * 0.5 && vx > 0.0 && x + BODY_HW - vx <= MAIN_LEFT + 6.0 {
+                x = MAIN_LEFT - BODY_HW
+                vx = 0.0
+            } else if x >= (MAIN_LEFT + MAIN_RIGHT) * 0.5 && vx < 0.0 && x - BODY_HW - vx >= MAIN_RIGHT - 6.0 {
+                x = MAIN_RIGHT + BODY_HW
+                vx = 0.0
+            }
+        }
+    }
+
+    // Pass-through soft platforms (only land when falling & not dropping through)
+    if rd_i32(s, b + F_DROP) == 0 && vy >= 0.0 {
+        let on_p0: bool = x + 12.0 > PLAT0_L && x - 12.0 < PLAT0_R && prev_y <= PLAT0_Y + 8.0 && y >= PLAT0_Y
+        let on_p1: bool = x + 12.0 > PLAT1_L && x - 12.0 < PLAT1_R && prev_y <= PLAT1_Y + 8.0 && y >= PLAT1_Y
+        let on_p2: bool = x + 12.0 > PLAT2_L && x - 12.0 < PLAT2_R && prev_y <= PLAT2_Y + 8.0 && y >= PLAT2_Y
+        if on_p0 {
+            y = PLAT0_Y
+            if ground == 0 && vy > 3.5 { landed = true }
+            vy = 0.0
+            ground = 1
+            wr_i32(mut s, b + F_JUMPS, 2)
+        } else if on_p1 {
+            y = PLAT1_Y
+            if ground == 0 && vy > 3.5 { landed = true }
+            vy = 0.0
+            ground = 1
+            wr_i32(mut s, b + F_JUMPS, 2)
+        } else if on_p2 {
+            y = PLAT2_Y
+            if ground == 0 && vy > 3.5 { landed = true }
+            vy = 0.0
+            ground = 1
+            wr_i32(mut s, b + F_JUMPS, 2)
+        }
+    }
+
+    // Detect walking off a ledge
+    if ground == 1 {
+        let on_main: bool = x + BODY_HW > MAIN_LEFT && x - BODY_HW < MAIN_RIGHT && abs_f32(y - MAIN_TOP) < 2.0
+        let s_p0: bool = x + 12.0 > PLAT0_L && x - 12.0 < PLAT0_R && abs_f32(y - PLAT0_Y) < 2.0
+        let s_p1: bool = x + 12.0 > PLAT1_L && x - 12.0 < PLAT1_R && abs_f32(y - PLAT1_Y) < 2.0
+        let s_p2: bool = x + 12.0 > PLAT2_L && x - 12.0 < PLAT2_R && abs_f32(y - PLAT2_Y) < 2.0
+        if !on_main && !s_p0 && !s_p1 && !s_p2 {
+            ground = 0
+        }
+    }
+
+    if landed {
+        wr_f32(mut s, b + F_SX, 1.24)
+        wr_f32(mut s, b + F_SY, 0.78)
+        spawn_dust(mut s, x, y, 5)
+        emit_event(mut s, EV_LAND)
+    }
+
+    wr_f32(mut s, b + F_X, x)
+    wr_f32(mut s, b + F_Y, y)
+    wr_f32(mut s, b + F_VX, vx)
+    wr_f32(mut s, b + F_VY, vy)
+    wr_i32(mut s, b + F_GROUND, ground)
+}
+
+priv fn rects_overlap(ax: f32, ay: f32, ahw: f32, ahh: f32, bx: f32, by: f32, bhw: f32, bhh: f32) -> bool {
+    abs_f32(ax - bx) <= (ahw + bhw) && abs_f32(ay - by) <= (ahh + bhh)
+}
+
+priv fn resolve_melee_pair(mut s: [u8], atk_idx: i32, vic_idx: i32) {
+    let ab: u64 = f_base(atk_idx)
+    let hb: u64 = hb_base(atk_idx)
+    if rd_i32(s, hb + HB_ACTIVE) == 0 || rd_i32(s, ab + F_ATKHIT) != 0 {
+        return
+    }
+    let vb: u64 = f_base(vic_idx)
+    let hx: f32 = rd_f32(s, hb + HB_X)
+    let hy: f32 = rd_f32(s, hb + HB_Y)
+    let hhw: f32 = rd_f32(s, hb + HB_HW)
+    let hhh: f32 = rd_f32(s, hb + HB_HH)
+    let vx: f32 = rd_f32(s, vb + F_X)
+    let vy: f32 = rd_f32(s, vb + F_Y) - BODY_H * 0.5
+    if rects_overlap(hx, hy, hhw, hhh, vx, vy, BODY_HW, BODY_H * 0.5) {
+        wr_i32(mut s, ab + F_ATKHIT, 1)
+        let kind: i32 = rd_i32(s, hb + HB_KIND)
+        let dir: f32 = rd_i32(s, ab + F_FACING).to_f32()
+        let dmg: f32 = if kind == 2 { 15.0 } else { 7.5 }
+        let bkb: f32 = if kind == 2 { 8.6 } else { 4.8 }
+        let kbs: f32 = if kind == 2 { 0.115 } else { 0.052 }
+        let dy: f32 = if kind == 2 { -0.58 } else { -0.44 }
+        apply_hit(mut s, atk_idx, vic_idx, dmg, bkb, kbs, dir, dy, (hx + vx) * 0.5, (hy + vy) * 0.5, kind)
+    }
+}
+
+priv fn step_projectiles(mut s: [u8]) {
+    let i: u64 = 0u64
+    while i < PROJ_COUNT {
+        let b: u64 = PROJ_BASE + i * PROJ_STRIDE
+        let kind: i32 = rd_i32(s, b + PR_KIND)
+        if kind != 0 {
+            let owner: i32 = rd_i32(s, b + PR_OWNER)
+            let x: f32 = rd_f32(s, b + PR_X) + rd_f32(s, b + PR_VX)
+            let y: f32 = rd_f32(s, b + PR_Y) + rd_f32(s, b + PR_VY)
+            let vx: f32 = rd_f32(s, b + PR_VX)
+            let vy: f32 = rd_f32(s, b + PR_VY)
+            let rad: f32 = rd_f32(s, b + PR_RAD)
+            let life: i32 = rd_i32(s, b + PR_LIFE) - 1
+
+            // Fireball has slight gravity arc; Tempest Bolt flies laser-straight
+            if kind == 1 {
+                vy += 0.06
+            }
+            if (life % 1) == 0 {
+                let pk: i32 = if kind == 1 { PK_FIRE } else { PK_BOLT }
+                spawn_particle(mut s, pk, x + rng_range(mut s, -8.0, 8.0), y + rng_range(mut s, -8.0, 8.0), 0.0 - vx * 0.14, rng_range(mut s, -1.5, 1.5), if kind == 1 { 8.5 } else { 6.0 })
+            }
+
+            let vic_idx: i32 = if owner == 1 { 1 } else { 0 }
+            let vb: u64 = f_base(vic_idx)
+            let ux: f32 = rd_f32(s, vb + F_X)
+            let uy: f32 = rd_f32(s, vb + F_Y) - BODY_H * 0.5
+            let hit: bool = rects_overlap(x, y, rad, rad, ux, uy, BODY_HW, BODY_H * 0.5)
+
+            let out: bool = life <= 0 || x < BLAST_LEFT || x > BLAST_RIGHT || y < BLAST_TOP || y > BLAST_BOTTOM
+            if hit {
+                let dir: f32 = if vx >= 0.0 { 1.0 } else { -1.0 }
+                apply_hit(mut s, owner - 1, vic_idx, 24.0, 11.4, 0.145, dir, -0.56, x, y, 3)
+                wr_i32(mut s, b + PR_KIND, 0)
+            } else if out {
+                spawn_burst(mut s, if kind == 1 { PK_FIRE } else { PK_BOLT }, x, y, 10, 6.0, 7.0)
+                wr_i32(mut s, b + PR_KIND, 0)
+            } else {
+                wr_f32(mut s, b + PR_X, x)
+                wr_f32(mut s, b + PR_Y, y)
+                wr_f32(mut s, b + PR_VY, vy)
+                wr_i32(mut s, b + PR_LIFE, life)
+            }
+        }
+        i += 1u64
+    }
+}
+
+priv fn check_blast_zones(mut s: [u8], idx: i32) {
+    let b: u64 = f_base(idx)
+    if rd_i32(s, b + F_STATE) == ST_RESPAWN { return }
+    let x: f32 = rd_f32(s, b + F_X)
+    let y: f32 = rd_f32(s, b + F_Y)
+    let side: i32 = if x < BLAST_LEFT {
+        1
+    } else if x > BLAST_RIGHT {
+        2
+    } else if y < BLAST_TOP {
+        3
+    } else if y > BLAST_BOTTOM {
+        4
+    } else {
+        0
+    }
+    if side == 0 { return }
+
+    // Record KO beam VFX
+    wr_f32(mut s, H_KO_FLASH, 1.0)
+    wr_i32(mut s, H_KO_SIDE, side)
+    wr_f32(mut s, H_KO_X, clamp_f32(x, 60.0, WORLD_W - 60.0))
+    wr_f32(mut s, H_KO_Y, clamp_f32(y, 60.0, WORLD_H - 60.0))
+    wr_i32(mut s, H_KO_WHO, idx + 1)
+    add_shake(mut s, 18.0)
+    spawn_burst(mut s, PK_KO, clamp_f32(x, 40.0, WORLD_W - 40.0), clamp_f32(y, 40.0, WORLD_H - 40.0), 26, 12.5, 10.0)
+    emit_event(mut s, EV_KO)
+
+    let opp_b: u64 = f_base(1 - idx)
+    wr_i32(mut s, opp_b + F_KOS, rd_i32(s, opp_b + F_KOS) + 1)
+
+    let mode: i32 = rd_i32(s, H_MODE)
+    let stocks: i32 = rd_i32(s, b + F_STOCKS) - 1
+    if mode == MODE_TITLE {
+        // Keep title demo looping endlessly
+        stocks = 3
+    }
+    if stocks < 0 { stocks = 0 }
+    wr_i32(mut s, b + F_STOCKS, stocks)
+
+    if stocks == 0 && mode == MODE_PLAY {
+        wr_i32(mut s, H_MODE, MODE_OVER)
+        wr_i32(mut s, H_WINNER, if idx == 0 { 2 } else { 1 })
+        wr_i32(mut s, hb_base(idx) + HB_ACTIVE, 0)
+        wr_i32(mut s, b + F_STATE, ST_RESPAWN)
+        wr_f32(mut s, b + F_X, 640.0)
+        wr_f32(mut s, b + F_Y, -400.0)
+        emit_event(mut s, EV_WIN)
+    } else {
+        // Respawn floating above center stage with spawn invulnerability
+        let rx: f32 = if idx == 0 { 520.0 } else { 760.0 }
+        wr_f32(mut s, b + F_X, rx)
+        wr_f32(mut s, b + F_Y, 175.0)
+        wr_f32(mut s, b + F_VX, 0.0)
+        wr_f32(mut s, b + F_VY, 0.0)
+        wr_f32(mut s, b + F_DMG, 0.0)
+        wr_f32(mut s, b + F_SHIELD, 100.0)
+        wr_i32(mut s, b + F_GROUND, 0)
+        wr_i32(mut s, b + F_JUMPS, 2)
+        wr_i32(mut s, b + F_INVULN, RESPAWN_INVULN)
+        wr_i32(mut s, b + F_HITSTUN, 0)
+        wr_i32(mut s, b + F_ABUF, 0)
+        wr_i32(mut s, b + F_JBUF, 0)
+        wr_i32(mut s, hb_base(idx) + HB_ACTIVE, 0)
+        set_state(mut s, b, ST_RESPAWN)
+    }
+}
+
+priv fn update_camera(mut s: [u8]) {
+    let x1: f32 = clamp_f32(rd_f32(s, F1_BASE + F_X), -80.0, WORLD_W + 80.0)
+    let y1: f32 = clamp_f32(rd_f32(s, F1_BASE + F_Y) - 36.0, -40.0, WORLD_H - 40.0)
+    let x2: f32 = clamp_f32(rd_f32(s, F2_BASE + F_X), -80.0, WORLD_W + 80.0)
+    let y2: f32 = clamp_f32(rd_f32(s, F2_BASE + F_Y) - 36.0, -40.0, WORLD_H - 40.0)
+
+    let tx: f32 = clamp_f32((x1 + x2) * 0.5, 430.0, 850.0)
+    let ty: f32 = clamp_f32((y1 + y2) * 0.5, 290.0, 445.0)
+    let span: f32 = max_f32(abs_f32(x1 - x2) + 360.0, (abs_f32(y1 - y2) + 270.0) * 1.55)
+    let tz: f32 = clamp_f32(WORLD_W / max_f32(span, 780.0), 0.78, 1.15)
+
+    let cx: f32 = rd_f32(s, H_CAM_X)
+    let cy: f32 = rd_f32(s, H_CAM_Y)
+    let cz: f32 = rd_f32(s, H_CAM_ZOOM)
+    wr_f32(mut s, H_CAM_X, cx + (tx - cx) * 0.11)
+    wr_f32(mut s, H_CAM_Y, cy + (ty - cy) * 0.11)
+    wr_f32(mut s, H_CAM_ZOOM, cz + (tz - cz) * 0.08)
+}
+
+pub fn step_world(mut s: [u8], p1_mx: i32, p1_my: i32, p1_btn: u32) {
+    wr_u32(mut s, H_EVENTS, 0u32)
+    let mode: i32 = rd_i32(s, H_MODE)
+    if mode == MODE_PAUSED {
+        return
+    }
+
+    wr_i32(mut s, H_FRAME, rd_i32(s, H_FRAME) + 1)
+
+    // Decay screen shake & KO flash
+    let shk: f32 = rd_f32(s, H_SHAKE)
+    wr_f32(mut s, H_SHAKE, if shk < 0.25 { 0.0 } else { shk * 0.84 })
+    let kof: f32 = rd_f32(s, H_KO_FLASH)
+    wr_f32(mut s, H_KO_FLASH, max_f32(kof - 0.036, 0.0))
+
+    if mode == MODE_OVER {
+        tick_vfx(mut s)
+        update_camera(mut s)
+        return
+    }
+
+    // Countdown before live combat begins
+    let cd: i32 = rd_i32(s, H_COUNTDOWN)
+    if cd > 0 {
+        if cd == 135 || cd == 90 || cd == 45 {
+            emit_event(mut s, EV_COUNTDOWN)
+        }
+        cd -= 1
+        wr_i32(mut s, H_COUNTDOWN, cd)
+        if cd == 0 {
+            emit_event(mut s, EV_FIGHT)
+            add_shake(mut s, 6.0)
+            spawn_particle(mut s, PK_RING, 640.0, 390.0, 0.0, 0.0, 30.0)
+        }
+        tick_vfx(mut s)
+        update_camera(mut s)
+        return
+    }
+
+    wr_i32(mut s, H_MATCH_F, rd_i32(s, H_MATCH_F) + 1)
+
+    // Hitstop freeze frames: keep particles breathing slightly, pause fighters
+    let hs: i32 = rd_i32(s, H_HITSTOP)
+    if hs > 0 {
+        wr_i32(mut s, H_HITSTOP, hs - 1)
+        tick_vfx(mut s)
+        return
+    }
+
+    let diff: i32 = rd_i32(s, H_DIFF)
+    let prev1: u32 = rd_u32(s, H_PREV_P1)
+    let prev2: u32 = rd_u32(s, H_PREV_P2)
+
+    let m1x: i32 = p1_mx
+    let m1y: i32 = p1_my
+    let b1: u32 = p1_btn
+    if mode == MODE_TITLE {
+        let (ax, ay, ab) = ai_decide(mut s, 0, 1)
+        m1x = ax
+        m1y = ay
+        b1 = ab
+    }
+
+    let (m2x, m2y, b2) = ai_decide(mut s, 1, if mode == MODE_TITLE { 1 } else { diff })
+
+    step_fighter(mut s, 0, m1x, m1y, b1, prev1)
+    step_fighter(mut s, 1, m2x, m2y, b2, prev2)
+
+    // Gentle body pushbox separation so fighters don't stack identically
+    let x1: f32 = rd_f32(s, F1_BASE + F_X)
+    let y1: f32 = rd_f32(s, F1_BASE + F_Y)
+    let x2: f32 = rd_f32(s, F2_BASE + F_X)
+    let y2: f32 = rd_f32(s, F2_BASE + F_Y)
+    let s1: i32 = rd_i32(s, F1_BASE + F_STATE)
+    let s2: i32 = rd_i32(s, F2_BASE + F_STATE)
+    if s1 != ST_DODGE && s2 != ST_DODGE && s1 != ST_RESPAWN && s2 != ST_RESPAWN {
+        let dx: f32 = x2 - x1
+        let dy: f32 = abs_f32(y2 - y1)
+        if dy < 54.0 && abs_f32(dx) < 34.0 {
+            let push: f32 = (34.0 - abs_f32(dx)) * 0.24
+            let sign: f32 = if dx >= 0.0 { 1.0 } else { -1.0 }
+            wr_f32(mut s, F1_BASE + F_X, x1 - sign * push)
+            wr_f32(mut s, F2_BASE + F_X, x2 + sign * push)
+        }
+    }
+
+    resolve_melee_pair(mut s, 0, 1)
+    resolve_melee_pair(mut s, 1, 0)
+    step_projectiles(mut s)
+    check_blast_zones(mut s, 0)
+    check_blast_zones(mut s, 1)
+    tick_vfx(mut s)
+    update_camera(mut s)
+
+    wr_u32(mut s, H_PREV_P1, b1)
+    wr_u32(mut s, H_PREV_P2, b2)
+}

@@ -1,0 +1,316 @@
+namespace skyforge
+
+// ---------------------------------------------------------------------------
+// World & Arena Constants (logical 1280 x 720 stage coordinates)
+// ---------------------------------------------------------------------------
+
+pub const WORLD_W: f32 = 1280.0
+pub const WORLD_H: f32 = 720.0
+
+// Blast zones (ring-out KO boundaries)
+pub const BLAST_LEFT: f32 = -220.0
+pub const BLAST_RIGHT: f32 = 1500.0
+pub const BLAST_TOP: f32 = -240.0
+pub const BLAST_BOTTOM: f32 = 880.0
+
+// Main floating island deck ("Sunstone Spire")
+pub const MAIN_LEFT: f32 = 240.0
+pub const MAIN_RIGHT: f32 = 1040.0
+pub const MAIN_TOP: f32 = 500.0
+pub const MAIN_THICK: f32 = 46.0
+
+// Pass-through soft platforms (x0, x1, y)
+pub const PLAT0_L: f32 = 290.0
+pub const PLAT0_R: f32 = 490.0
+pub const PLAT0_Y: f32 = 375.0
+
+pub const PLAT1_L: f32 = 790.0
+pub const PLAT1_R: f32 = 990.0
+pub const PLAT1_Y: f32 = 375.0
+
+pub const PLAT2_L: f32 = 530.0
+pub const PLAT2_R: f32 = 750.0
+pub const PLAT2_Y: f32 = 262.0
+
+// Fighter hurtbox dimensions (x centered, y at feet)
+pub const BODY_HW: f32 = 21.0
+pub const BODY_H: f32 = 72.0
+
+// Input button bitmask (shared between Blood and JS host)
+pub const BTN_JUMP: u32 = 1u32
+pub const BTN_LIGHT: u32 = 2u32
+pub const BTN_HEAVY: u32 = 4u32
+pub const BTN_DEFEND: u32 = 8u32
+pub const BTN_SUPER: u32 = 16u32
+pub const BTN_DOWN: u32 = 32u32
+
+// Match modes
+pub const MODE_TITLE: i32 = 0
+pub const MODE_PLAY: i32 = 1
+pub const MODE_PAUSED: i32 = 2
+pub const MODE_OVER: i32 = 3
+
+// Fighter FSM states
+pub const ST_IDLE: i32 = 0
+pub const ST_RUN: i32 = 1
+pub const ST_AIR: i32 = 2
+pub const ST_LIGHT: i32 = 3
+pub const ST_HEAVY: i32 = 4
+pub const ST_SUPER: i32 = 5
+pub const ST_DODGE: i32 = 6
+pub const ST_SHIELD: i32 = 7
+pub const ST_HITSTUN: i32 = 8
+pub const ST_GUARD_BREAK: i32 = 9
+pub const ST_RESPAWN: i32 = 10
+
+// Audio / haptic event bits emitted per tick in header word H_EVENTS
+pub const EV_JUMP: u32 = 1u32
+pub const EV_DJUMP: u32 = 2u32
+pub const EV_SWING_L: u32 = 4u32
+pub const EV_SWING_H: u32 = 8u32
+pub const EV_HIT_L: u32 = 16u32
+pub const EV_HIT_H: u32 = 32u32
+pub const EV_BLOCK: u32 = 64u32
+pub const EV_GBREAK: u32 = 128u32
+pub const EV_DODGE: u32 = 256u32
+pub const EV_SUPER_CAST: u32 = 512u32
+pub const EV_SUPER_HIT: u32 = 1024u32
+pub const EV_KO: u32 = 2048u32
+pub const EV_WIN: u32 = 4096u32
+pub const EV_COUNTDOWN: u32 = 8192u32
+pub const EV_FIGHT: u32 = 16384u32
+pub const EV_LAND: u32 = 32768u32
+
+// Particle kinds
+pub const PK_SPARK: i32 = 0
+pub const PK_FIRE: i32 = 1
+pub const PK_BOLT: i32 = 2
+pub const PK_DUST: i32 = 3
+pub const PK_RING: i32 = 4
+pub const PK_KO: i32 = 5
+pub const PK_SHIELD: i32 = 6
+
+// ---------------------------------------------------------------------------
+// Flat 32-bit word layout (4 bytes per word, little-endian)
+// ---------------------------------------------------------------------------
+
+pub const STATE_WORDS: u64 = 1280u64
+pub const STATE_BYTES: u64 = 5120u64
+
+// Header: words 0..24
+pub const H_MODE: u64 = 0u64
+pub const H_WINNER: u64 = 1u64
+pub const H_DIFF: u64 = 2u64
+pub const H_FRAME: u64 = 3u64
+pub const H_HITSTOP: u64 = 4u64
+pub const H_SHAKE: u64 = 5u64
+pub const H_KO_FLASH: u64 = 6u64
+pub const H_KO_SIDE: u64 = 7u64
+pub const H_KO_X: u64 = 8u64
+pub const H_KO_Y: u64 = 9u64
+pub const H_KO_WHO: u64 = 10u64
+pub const H_EVENTS: u64 = 11u64
+pub const H_RNG: u64 = 12u64
+pub const H_MATCH_F: u64 = 13u64
+pub const H_COUNTDOWN: u64 = 14u64
+pub const H_CAM_X: u64 = 15u64
+pub const H_CAM_Y: u64 = 16u64
+pub const H_CAM_ZOOM: u64 = 17u64
+pub const H_PREV_P1: u64 = 18u64
+pub const H_PREV_P2: u64 = 19u64
+pub const H_STAGE_L: u64 = 20u64
+pub const H_STAGE_R: u64 = 21u64
+pub const H_STAGE_T: u64 = 22u64
+pub const H_DEBUG: u64 = 23u64
+
+// Fighter block: 32 words each (P1 = 32, P2 = 64)
+pub const F_STRIDE: u64 = 32u64
+pub const F1_BASE: u64 = 32u64
+pub const F2_BASE: u64 = 64u64
+
+pub const F_X: u64 = 0u64
+pub const F_Y: u64 = 1u64
+pub const F_VX: u64 = 2u64
+pub const F_VY: u64 = 3u64
+pub const F_FACING: u64 = 4u64
+pub const F_STATE: u64 = 5u64
+pub const F_STATE_F: u64 = 6u64
+pub const F_DMG: u64 = 7u64
+pub const F_STOCKS: u64 = 8u64
+pub const F_SHIELD: u64 = 9u64
+pub const F_SUPER: u64 = 10u64
+pub const F_GROUND: u64 = 11u64
+pub const F_JUMPS: u64 = 12u64
+pub const F_COYOTE: u64 = 13u64
+pub const F_JBUF: u64 = 14u64
+pub const F_ABUF: u64 = 15u64
+pub const F_INVULN: u64 = 16u64
+pub const F_HITSTUN: u64 = 17u64
+pub const F_HFLASH: u64 = 18u64
+pub const F_ATKHIT: u64 = 19u64
+pub const F_DROP: u64 = 20u64
+pub const F_DODGE_CD: u64 = 21u64
+pub const F_DODGE_X: u64 = 22u64
+pub const F_DODGE_Y: u64 = 23u64
+pub const F_COMBO: u64 = 24u64
+pub const F_SX: u64 = 25u64
+pub const F_SY: u64 = 26u64
+pub const F_AI_T: u64 = 27u64
+pub const F_AI_GOAL: u64 = 28u64
+pub const F_AI_MX: u64 = 29u64
+pub const F_AI_BTN: u64 = 30u64
+pub const F_KOS: u64 = 31u64
+
+// Active hitboxes: 2 x 8 words (96..111)
+pub const HB1_BASE: u64 = 96u64
+pub const HB2_BASE: u64 = 104u64
+pub const HB_STRIDE: u64 = 8u64
+pub const HB_ACTIVE: u64 = 0u64
+pub const HB_X: u64 = 1u64
+pub const HB_Y: u64 = 2u64
+pub const HB_HW: u64 = 3u64
+pub const HB_HH: u64 = 4u64
+pub const HB_KIND: u64 = 5u64
+pub const HB_AGE: u64 = 6u64
+
+// Projectiles: 8 x 8 words (112..175)
+pub const PROJ_BASE: u64 = 112u64
+pub const PROJ_COUNT: u64 = 8u64
+pub const PROJ_STRIDE: u64 = 8u64
+pub const PR_KIND: u64 = 0u64
+pub const PR_OWNER: u64 = 1u64
+pub const PR_X: u64 = 2u64
+pub const PR_Y: u64 = 3u64
+pub const PR_VX: u64 = 4u64
+pub const PR_VY: u64 = 5u64
+pub const PR_RAD: u64 = 6u64
+pub const PR_LIFE: u64 = 7u64
+
+// Afterimages: 16 x 6 words (176..271)
+pub const AFT_BASE: u64 = 176u64
+pub const AFT_COUNT: u64 = 16u64
+pub const AFT_STRIDE: u64 = 6u64
+pub const AF_ACTIVE: u64 = 0u64
+pub const AF_OWNER: u64 = 1u64
+pub const AF_X: u64 = 2u64
+pub const AF_Y: u64 = 3u64
+pub const AF_ALPHA: u64 = 4u64
+pub const AF_FACE: u64 = 5u64
+
+// Particles: 96 x 8 words (272..1039)
+pub const PART_BASE: u64 = 272u64
+pub const PART_COUNT: u64 = 96u64
+pub const PART_STRIDE: u64 = 8u64
+pub const PT_ACTIVE: u64 = 0u64
+pub const PT_KIND: u64 = 1u64
+pub const PT_X: u64 = 2u64
+pub const PT_Y: u64 = 3u64
+pub const PT_VX: u64 = 4u64
+pub const PT_VY: u64 = 5u64
+pub const PT_SIZE: u64 = 6u64
+pub const PT_LIFE: u64 = 7u64
+
+// Damage popups: 16 x 6 words (1040..1135)
+pub const POP_BASE: u64 = 1040u64
+pub const POP_COUNT: u64 = 16u64
+pub const POP_STRIDE: u64 = 6u64
+pub const PP_ACTIVE: u64 = 0u64
+pub const PP_X: u64 = 1u64
+pub const PP_Y: u64 = 2u64
+pub const PP_VAL: u64 = 3u64
+pub const PP_OWNER: u64 = 4u64
+pub const PP_LIFE: u64 = 5u64
+
+// ---------------------------------------------------------------------------
+// Zero-allocation little-endian word accessors on flat [u8] buffer
+// ---------------------------------------------------------------------------
+
+@inline @overflow(wrap)
+pub fn rd_u32(s: [u8], word: u64) -> u32 {
+    let o: u64 = word * 4u64
+    if o + 4u64 > s.len() { return 0u32 }
+    std.bytes.load_u32_le(s, o)
+}
+
+@inline @overflow(wrap)
+pub fn wr_u32(mut s: [u8], word: u64, v: u32) {
+    let o: u64 = word * 4u64
+    if o + 4u64 > s.len() { return }
+    s[o] = (v & 0xffu32).to_u8()
+    s[o + 1u64] = ((v >> 8u32) & 0xffu32).to_u8()
+    s[o + 2u64] = ((v >> 16u32) & 0xffu32).to_u8()
+    s[o + 3u64] = ((v >> 24u32) & 0xffu32).to_u8()
+}
+
+@inline @overflow(wrap)
+pub fn rd_i32(s: [u8], word: u64) -> i32 {
+    rd_u32(s, word).to_i32()
+}
+
+@inline @overflow(wrap)
+pub fn wr_i32(mut s: [u8], word: u64, v: i32) {
+    wr_u32(mut s, word, v.to_u32())
+}
+
+@inline
+pub fn rd_f32(s: [u8], word: u64) -> f32 {
+    std.f32.from_bits(rd_u32(s, word))
+}
+
+@inline
+pub fn wr_f32(mut s: [u8], word: u64, v: f32) {
+    wr_u32(mut s, word, v.to_bits())
+}
+
+@inline
+pub fn clamp_f32(x: f32, lo: f32, hi: f32) -> f32 {
+    if x < lo { lo } else if x > hi { hi } else { x }
+}
+
+@inline
+pub fn abs_f32(x: f32) -> f32 {
+    if x < 0.0 { 0.0 - x } else { x }
+}
+
+@inline
+pub fn min_f32(a: f32, b: f32) -> f32 {
+    if a < b { a } else { b }
+}
+
+@inline
+pub fn max_f32(a: f32, b: f32) -> f32 {
+    if a > b { a } else { b }
+}
+
+@inline @overflow(wrap)
+pub fn rng_next(mut s: [u8]) -> u32 {
+    let x: u32 = rd_u32(s, H_RNG)
+    if x == 0u32 { x = 0x9e37_79b9u32 }
+    x = x ^ (x << 13u32)
+    x = x ^ (x >> 17u32)
+    x = x ^ (x << 5u32)
+    wr_u32(mut s, H_RNG, x)
+    x
+}
+
+@inline @overflow(wrap)
+pub fn rng_range(mut s: [u8], lo: f32, hi: f32) -> f32 {
+    let r: u32 = rng_next(mut s) & 0xffffu32
+    lo + (hi - lo) * (r.to_f32() / 65535.0)
+}
+
+@inline
+pub fn emit_event(mut s: [u8], bit: u32) {
+    let prev: u32 = rd_u32(s, H_EVENTS)
+    wr_u32(mut s, H_EVENTS, prev | bit)
+}
+
+@inline
+pub fn f_base(idx: i32) -> u64 {
+    if idx == 0 { F1_BASE } else { F2_BASE }
+}
+
+@inline
+pub fn hb_base(idx: i32) -> u64 {
+    if idx == 0 { HB1_BASE } else { HB2_BASE }
+}

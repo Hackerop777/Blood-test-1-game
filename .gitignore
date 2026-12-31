@@ -1,0 +1,14 @@
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Local build & cache outputs
+target/
+.blood/
+*.log
+node_modules/
+.vercel/

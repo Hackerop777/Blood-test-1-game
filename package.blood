@@ -1,0 +1,5 @@
+Package {
+    name: "skyforge"
+    caps: []
+    ffi: Ffi { symbols: ["sf_*"] }
+}
