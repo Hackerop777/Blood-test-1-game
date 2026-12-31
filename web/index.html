@@ -7,51 +7,42 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='8' fill='%230b1021'/%3E%3Cpath d='M18 4c3 6 8 9 8 16a8 8 0 1 1-16 0c0-4 2-7 4-9 0 3 2 4 3 4-1-4 0-8 1-11z' fill='%23ff6b2b'/%3E%3C/svg%3E">
-  <title>Skyforge Clash — 2D Platform Fighter (Blood + Wasm)</title>
+  <title>Skyforge Clash v2 — 2v2 Platform Fighter (Blood + Wasm)</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body class="mode-title">
   <div id="app" class="app-shell">
-    <!-- Live Canvas Arena -->
     <canvas id="game-canvas" aria-label="Skyforge Clash game arena"></canvas>
-
-    <!-- Subtle vignette for figure-ground separation -->
     <div class="arena-vignette" aria-hidden="true"></div>
 
-    <!-- Top Fighter HUD -->
+    <!-- Top Fighter HUD (Team Solar Left, Center Controls, Team Storm Right) -->
     <header class="hud" id="hud" aria-label="Match HUD">
-      <!-- P1 Ignis -->
-      <section class="fighter-card p1" aria-label="Player 1 Ignis status">
-        <div class="card-badge" aria-hidden="true">
-          <svg viewBox="0 0 36 36" width="28" height="28">
-            <path d="M18 3c3 6 8 9 8 16a8 8 0 1 1-16 0c0-4 2-7 4-9 0 3 2 4 3 4-1-4 0-8 1-11z" fill="url(#ig)"/>
-            <defs>
-              <linearGradient id="ig" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#ffe066"/>
-                <stop offset="0.5" stop-color="#ff6b2b"/>
-                <stop offset="1" stop-color="#d92638"/>
-              </linearGradient>
-            </defs>
-          </svg>
+      <!-- Team Solar (Slots 0 & 2) -->
+      <section class="team-hud team-0" aria-label="Team Solar status">
+        <div class="fighter-card p1" id="card-0">
+          <div class="card-info">
+            <div class="card-top">
+              <span class="fighter-name" id="name-0">IGNIS</span>
+              <span class="dmg-readout" id="dmg-0">0%</span>
+            </div>
+            <div class="meter-row">
+              <div class="super-track" aria-label="Slot 1 super meter">
+                <div class="super-fill" id="sup-0"></div>
+                <span class="super-tag">SUP</span>
+              </div>
+              <div class="stocks" id="stocks-0">
+                <span class="stock-pip"></span><span class="stock-pip"></span><span class="stock-pip"></span>
+              </div>
+            </div>
+            <div class="shield-track"><div class="shield-fill" id="sh-0"></div></div>
+          </div>
         </div>
-        <div class="card-info">
-          <div class="card-top">
-            <span class="fighter-name">IGNIS <small id="p1-role">AI</small></span>
-            <span class="dmg-readout" id="p1-dmg">0%</span>
-          </div>
-          <div class="meter-row">
-            <div class="super-track" aria-label="Ignis super meter">
-              <div class="super-fill" id="p1-super-fill"></div>
-              <span class="super-tag" id="p1-super-tag">SUPER</span>
-            </div>
-            <div class="stocks" id="p1-stocks" aria-label="Ignis lives remaining">
-              <span class="stock-pip"></span>
-              <span class="stock-pip"></span>
-              <span class="stock-pip"></span>
-            </div>
-          </div>
-          <div class="shield-track" aria-label="Ignis shield">
-            <div class="shield-fill" id="p1-shield-fill"></div>
+        <!-- 2v2 Teammate Slot 2 -->
+        <div class="fighter-card p1 mini-card" id="card-2" hidden>
+          <span class="mini-name" id="name-2">GLACIA</span>
+          <span class="mini-dmg" id="dmg-2">0%</span>
+          <div class="stocks" id="stocks-2">
+            <span class="stock-pip"></span><span class="stock-pip"></span><span class="stock-pip"></span>
           </div>
         </div>
       </section>
@@ -68,148 +59,153 @@
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="2" y="6" width="20" height="12" rx="4"/>
               <path d="M8 12h4M10 10v4"/>
-              <circle cx="16.5" cy="11" r="1"/>
-              <circle cx="18" cy="13.5" r="1"/>
+              <circle cx="16.5" cy="11" r="1"/><circle cx="18" cy="13.5" r="1"/>
             </svg>
           </button>
           <button type="button" class="icon-btn" id="btn-mute" aria-label="Mute audio" aria-pressed="false" title="Toggle Audio">
             <svg class="icon-unmuted" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-              <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
-              <path d="M19 5a10 10 0 0 1 0 14"/>
+              <path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/>
             </svg>
             <svg class="icon-muted" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-              <line x1="22" y1="9" x2="16" y2="15"/>
-              <line x1="16" y1="9" x2="22" y2="15"/>
+              <line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>
             </svg>
           </button>
           <button type="button" class="icon-btn" id="btn-pause" aria-label="Pause match" title="Pause (P / Esc)">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-              <line x1="8" y1="5" x2="8" y2="19"/>
-              <line x1="16" y1="5" x2="16" y2="19"/>
+              <line x1="8" y1="5" x2="8" y2="19"/><line x1="16" y1="5" x2="16" y2="19"/>
             </svg>
           </button>
         </div>
       </div>
 
-      <!-- P2 Volt -->
-      <section class="fighter-card p2" aria-label="Player 2 Volt status">
-        <div class="card-info">
-          <div class="card-top">
-            <span class="dmg-readout" id="p2-dmg">0%</span>
-            <span class="fighter-name"><small id="p2-role">AI</small> VOLT</span>
-          </div>
-          <div class="meter-row">
-            <div class="stocks" id="p2-stocks" aria-label="Volt lives remaining">
-              <span class="stock-pip"></span>
-              <span class="stock-pip"></span>
-              <span class="stock-pip"></span>
+      <!-- Team Storm (Slots 1 & 3) -->
+      <section class="team-hud team-1" aria-label="Team Storm status">
+        <div class="fighter-card p2" id="card-1">
+          <div class="card-info">
+            <div class="card-top">
+              <span class="dmg-readout" id="dmg-1">0%</span>
+              <span class="fighter-name" id="name-1">VOLT</span>
             </div>
-            <div class="super-track" aria-label="Volt super meter">
-              <div class="super-fill" id="p2-super-fill"></div>
-              <span class="super-tag" id="p2-super-tag">SUPER</span>
+            <div class="meter-row">
+              <div class="stocks" id="stocks-1">
+                <span class="stock-pip"></span><span class="stock-pip"></span><span class="stock-pip"></span>
+              </div>
+              <div class="super-track" aria-label="Slot 2 super meter">
+                <div class="super-fill" id="sup-1"></div>
+                <span class="super-tag">SUP</span>
+              </div>
             </div>
-          </div>
-          <div class="shield-track" aria-label="Volt shield">
-            <div class="shield-fill" id="p2-shield-fill"></div>
+            <div class="shield-track"><div class="shield-fill" id="sh-1"></div></div>
           </div>
         </div>
-        <div class="card-badge" aria-hidden="true">
-          <svg viewBox="0 0 36 36" width="28" height="28">
-            <polygon points="21,3 8,20 17,20 14,33 28,15 19,15" fill="url(#vl)"/>
-            <defs>
-              <linearGradient id="vl" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#e0fbff"/>
-                <stop offset="0.5" stop-color="#38d9ff"/>
-                <stop offset="1" stop-color="#2563eb"/>
-              </linearGradient>
-            </defs>
-          </svg>
+        <!-- 2v2 Teammate Slot 3 -->
+        <div class="fighter-card p2 mini-card" id="card-3" hidden>
+          <div class="stocks" id="stocks-3">
+            <span class="stock-pip"></span><span class="stock-pip"></span><span class="stock-pip"></span>
+          </div>
+          <span class="mini-dmg" id="dmg-3">0%</span>
+          <span class="mini-name" id="name-3">BOOMBOX</span>
         </div>
       </section>
     </header>
 
-    <!-- Title Screen Overlay (floats over live AI-vs-AI battle) -->
+    <!-- Title / Setup Overlay -->
     <main class="overlay overlay-title" id="overlay-title" aria-labelledby="game-title">
-      <div class="title-panel">
-        <div class="engine-pill">BLOOD → WEBASSEMBLY</div>
-        <h1 id="game-title" class="game-title">
+      <div class="title-panel title-panel-v2">
+        <div class="engine-pill">BLOOD v2 → WASM • 6 FIGHTERS • 2v2</div>
+        <h1 id="game-title" class="game-title title-compact">
           <span class="title-sky">SKYFORGE</span>
           <span class="title-clash">CLASH</span>
         </h1>
-        <p class="title-sub">Ignis vs. Volt — 2D Platform Fighter</p>
 
-        <!-- Play Mode Selector -->
+        <!-- Unsaved ephemeral player name (zero storage / zero DB) -->
+        <div class="name-row">
+          <label for="input-player-name" class="name-label">YOUR NAME</label>
+          <input
+            type="text"
+            id="input-player-name"
+            class="name-input"
+            maxlength="14"
+            autocomplete="off"
+            placeholder="Enter name (unsaved)"
+          />
+        </div>
+
+        <!-- 6-Character Roster Picker -->
+        <div class="char-grid" id="char-grid" role="radiogroup" aria-label="Choose your fighter">
+          <button type="button" class="char-card active" data-char="0" style="--cc:#ff6b2b">
+            <span class="char-ico">🔥</span><span class="char-nm">IGNIS</span><span class="char-wp">Solar Sword</span>
+          </button>
+          <button type="button" class="char-card" data-char="1" style="--cc:#22d3ee">
+            <span class="char-ico">⚡</span><span class="char-nm">VOLT</span><span class="char-wp">Thunder Spear</span>
+          </button>
+          <button type="button" class="char-card" data-char="2" style="--cc:#7dd3fc">
+            <span class="char-ico">❄️</span><span class="char-nm">GLACIA</span><span class="char-wp">Ice Sword</span>
+          </button>
+          <button type="button" class="char-card" data-char="3" style="--cc:#f43f5e">
+            <span class="char-ico">⛓️</span><span class="char-nm">PYRELASH</span><span class="char-wp">Flame Chains</span>
+          </button>
+          <button type="button" class="char-card" data-char="4" style="--cc:#a855f7">
+            <span class="char-ico">📻</span><span class="char-nm">BOOMBOX</span><span class="char-wp">Radio Box</span>
+          </button>
+          <button type="button" class="char-card" data-char="5" style="--cc:#f59e0b">
+            <span class="char-ico">🪨</span><span class="char-nm">CRAGFIST</span><span class="char-wp">Stone Gloves</span>
+          </button>
+        </div>
+
+        <!-- Mode Tabs -->
         <div class="mode-tabs" role="tablist" aria-label="Game mode">
-          <button type="button" class="mode-tab active" data-playmode="cpu" role="tab" aria-selected="true">VS CPU</button>
+          <button type="button" class="mode-tab active" data-playmode="cpu" role="tab" aria-selected="true">1v1 CPU</button>
+          <button type="button" class="mode-tab" data-playmode="team_cpu" role="tab" aria-selected="false">2v2 CPU</button>
           <button type="button" class="mode-tab" data-playmode="online" role="tab" aria-selected="false">ONLINE</button>
           <button type="button" class="mode-tab" data-playmode="local" role="tab" aria-selected="false">LOCAL 2P</button>
         </div>
 
-        <!-- VS CPU panel -->
+        <!-- 1v1 / 2v2 CPU pane -->
         <div class="mode-pane" id="pane-cpu">
-          <div class="diff-group" role="group" aria-label="Select CPU difficulty">
+          <div class="diff-group" role="group" aria-label="CPU difficulty">
             <button type="button" class="diff-btn" data-diff="0" aria-pressed="false">Easy</button>
             <button type="button" class="diff-btn active" data-diff="1" aria-pressed="true">Normal</button>
             <button type="button" class="diff-btn" data-diff="2" aria-pressed="false">Hard</button>
           </div>
           <button type="button" class="cta-btn" id="btn-play">
-            <span>PLAY</span>
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-              <polygon points="6,4 20,12 6,20"/>
-            </svg>
+            <span id="btn-play-label">PLAY 1v1</span>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
           </button>
         </div>
 
-        <!-- ONLINE Room Code panel -->
+        <!-- ONLINE Room Code pane -->
         <div class="mode-pane" id="pane-online" hidden>
-          <button type="button" class="cta-btn cta-online" id="btn-create-room">
-            <span>CREATE ROOM</span>
-          </button>
+          <div class="diff-group" id="room-size-group" role="group" aria-label="Room size">
+            <button type="button" class="diff-btn active" data-size="2" aria-pressed="true">1v1 Room</button>
+            <button type="button" class="diff-btn" data-size="4" aria-pressed="false">2v2 (4P Big Map)</button>
+          </div>
+          <button type="button" class="cta-btn cta-online" id="btn-create-room">CREATE ROOM</button>
           <div class="join-divider"><span>OR JOIN WITH CODE</span></div>
           <form class="join-row" id="form-join-room">
-            <input
-              type="text"
-              id="input-room-code"
-              class="room-input"
-              maxlength="6"
-              autocomplete="off"
-              autocapitalize="characters"
-              spellcheck="false"
-              placeholder="ABC123"
-              aria-label="6-character room code"
-            />
+            <input type="text" id="input-room-code" class="room-input" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123" aria-label="6-character room code"/>
             <button type="submit" class="sec-btn btn-join" id="btn-join-room">JOIN</button>
           </form>
           <p class="inline-err" id="online-inline-err" role="alert" hidden></p>
         </div>
 
-        <!-- LOCAL 2P panel -->
+        <!-- LOCAL 2P pane -->
         <div class="mode-pane" id="pane-local" hidden>
           <div class="local-keys">
-            <div><strong class="tag-p1">P1 Ignis</strong><br/><span>WASD · J Light · K Heavy · L Def · U Super</span></div>
-            <div><strong class="tag-p2">P2 Volt</strong><br/><span>Arrows · 1 Light · 2 Heavy · 3 Def · 0 Super</span></div>
+            <div><strong class="tag-p1">P1</strong> — WASD · J Light · K Heavy · L Def · U Super</div>
+            <div><strong class="tag-p2">P2</strong> — Arrows · 1 Light · 2 Heavy · 3 Def · 0 Super</div>
           </div>
-          <button type="button" class="cta-btn" id="btn-play-local">
-            <span>START 2P</span>
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-              <polygon points="6,4 20,12 6,20"/>
-            </svg>
-          </button>
-        </div>
-
-        <div class="title-hints">
-          <span><strong>Touch / Tablet:</strong> Left Joystick + Action Pad</span>
-          <span class="hint-desktop"><strong>Online:</strong> Share a 6-character Room Code or invite link — plays peer-to-peer on Vercel</span>
+          <button type="button" class="cta-btn" id="btn-play-local">START LOCAL 2P</button>
         </div>
       </div>
     </main>
 
-    <!-- Online Room Waiting / Lobby Modal -->
+    <!-- Online 1v1 / 4P Team Lobby Modal -->
     <section class="overlay overlay-modal" id="overlay-lobby" hidden aria-modal="true" role="dialog" aria-labelledby="lobby-title">
       <div class="modal-card lobby-card">
-        <div class="lobby-badge" id="lobby-role-badge">HOST • IGNIS</div>
+        <div class="lobby-badge" id="lobby-role-badge">HOST • SOLAR</div>
         <h2 id="lobby-title">ROOM READY</h2>
         <div class="room-code-box" id="room-code-box" hidden>
           <span class="room-code-label">SHARE THIS CODE</span>
@@ -219,12 +215,16 @@
             <button type="button" class="copy-btn" id="btn-copy-link">COPY LINK</button>
           </div>
         </div>
+        <div class="lobby-roster" id="lobby-roster"></div>
         <div class="lobby-status-row">
           <span class="spinner" id="lobby-spinner" aria-hidden="true"></span>
-          <span id="lobby-status-text">Waiting for opponent to join…</span>
+          <span id="lobby-status-text">Waiting for players…</span>
         </div>
         <p class="inline-err" id="lobby-err" role="alert" hidden></p>
-        <button type="button" class="sec-btn ghost" id="btn-cancel-room">CANCEL</button>
+        <div class="modal-actions">
+          <button type="button" class="cta-btn" id="btn-host-start" hidden>START MATCH (FILL BOTS)</button>
+          <button type="button" class="sec-btn ghost" id="btn-cancel-room">CANCEL</button>
+        </div>
       </div>
     </section>
 
@@ -245,45 +245,34 @@
       </div>
     </section>
 
-    <!-- Match Over Overlay -->
-    <section class="overlay overlay-modal" id="overlay-over" hidden aria-modal="true" role="dialog" aria-labelledby="over-title">
-      <div class="modal-card over-card">
-        <div class="over-kicker" id="over-kicker">VICTORY</div>
-        <h2 id="over-title">IGNIS WINS!</h2>
-        <div class="over-stats">
-          <div class="stat-box">
-            <span class="stat-label">KOs</span>
-            <span class="stat-val" id="over-kos">3</span>
+    <!-- Match Over Ribbon (sits low so winning team emotes cleanly on stage above!) -->
+    <section class="overlay overlay-over-ribbon" id="overlay-over" hidden aria-modal="true" role="dialog" aria-labelledby="over-title">
+      <div class="over-ribbon-card" id="over-card">
+        <div class="over-top-row">
+          <div>
+            <div class="over-kicker" id="over-kicker">VICTORY</div>
+            <h2 id="over-title">TEAM SOLAR WINS!</h2>
           </div>
-          <div class="stat-box">
-            <span class="stat-label">TIME</span>
-            <span class="stat-val" id="over-time">01:12</span>
-          </div>
-          <div class="stat-box">
-            <span class="stat-label">STOCKS</span>
-            <span class="stat-val" id="over-stocks">2</span>
+          <div class="over-mini-stats">
+            <span><small>TIME</small> <strong id="over-time">00:42</strong></span>
+            <span><small>KOs</small> <strong id="over-kos">3</strong></span>
           </div>
         </div>
-        <div class="diff-group" id="over-diff-group" role="group" aria-label="Next match difficulty">
-          <button type="button" class="diff-btn" data-diff="0" aria-pressed="false">Easy</button>
-          <button type="button" class="diff-btn active" data-diff="1" aria-pressed="true">Normal</button>
-          <button type="button" class="diff-btn" data-diff="2" aria-pressed="false">Hard</button>
-        </div>
-        <div class="modal-actions">
-          <button type="button" class="cta-btn" id="btn-rematch">REMATCH</button>
-          <button type="button" class="sec-btn ghost" id="btn-over-title">TITLE</button>
+        <div class="over-btn-row">
+          <button type="button" class="cta-btn over-cta" id="btn-rematch">REMATCH</button>
+          <button type="button" class="sec-btn ghost over-sec" id="btn-over-title">TITLE</button>
         </div>
       </div>
     </section>
 
-    <!-- Loading / Error / Disconnect Banner -->
+    <!-- Toast / Status Banner -->
     <div class="status-banner" id="status-banner" role="status" aria-live="polite">
-      Loading Skyforge Wasm engine…
+      Loading Skyforge v2 Wasm engine…
     </div>
 
-    <!-- Desktop Keyboard Legend (auto-hidden on touch/coarse or small screens) -->
+    <!-- Desktop Keyboard Legend -->
     <footer class="kbd-legend" id="kbd-legend" aria-hidden="true">
-      <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</span>
+      <span><kbd>A</kbd><kbd>D</kbd> Move</span>
       <span><kbd>W</kbd>/<kbd>Space</kbd> Jump ×2</span>
       <span><kbd>S</kbd> Drop/Fast</span>
       <span><kbd>J</kbd>/<kbd>Z</kbd> Light</span>
@@ -294,8 +283,7 @@
 
     <!-- Mobile & Tablet Virtual Touch Controls -->
     <div class="touch-controls" id="touch-controls" aria-label="Touch controls">
-      <!-- Left Analog Joystick -->
-      <div class="joystick-zone" id="joystick-zone" role="application" aria-label="Movement joystick. Drag left or right to move, down to drop through platforms or fast fall.">
+      <div class="joystick-zone" id="joystick-zone" role="application" aria-label="Movement joystick">
         <div class="joystick-base" id="joystick-base">
           <div class="joystick-ring" aria-hidden="true"></div>
           <span class="joy-arrow joy-left" aria-hidden="true">‹</span>
@@ -304,26 +292,16 @@
           <div class="joystick-knob" id="joystick-knob" aria-hidden="true"></div>
         </div>
       </div>
-
-      <!-- Right Ergonomic Action Cluster -->
       <div class="action-cluster" aria-label="Combat action buttons">
         <button type="button" class="tbtn tbtn-super" data-btn="16" id="tbtn-super" aria-label="Superpower">
           <span class="super-ring" id="tbtn-super-ring" aria-hidden="true"></span>
           <span class="tbtn-label">SUP</span>
           <span class="tbtn-sub" id="tbtn-super-pct">25%</span>
         </button>
-        <button type="button" class="tbtn tbtn-jump" data-btn="1" aria-label="Jump">
-          <span class="tbtn-label">JMP</span>
-        </button>
-        <button type="button" class="tbtn tbtn-heavy" data-btn="4" aria-label="Heavy attack">
-          <span class="tbtn-label">HVY</span>
-        </button>
-        <button type="button" class="tbtn tbtn-defend" data-btn="8" id="tbtn-defend" aria-label="Defend: hold to shield, tap while moving to dodge">
-          <span class="tbtn-label">DEF</span>
-        </button>
-        <button type="button" class="tbtn tbtn-light" data-btn="2" aria-label="Light attack">
-          <span class="tbtn-label">ATK</span>
-        </button>
+        <button type="button" class="tbtn tbtn-jump" data-btn="1" aria-label="Jump"><span class="tbtn-label">JMP</span></button>
+        <button type="button" class="tbtn tbtn-heavy" data-btn="4" aria-label="Heavy attack"><span class="tbtn-label">HVY</span></button>
+        <button type="button" class="tbtn tbtn-defend" data-btn="8" id="tbtn-defend" aria-label="Defend"><span class="tbtn-label">DEF</span></button>
+        <button type="button" class="tbtn tbtn-light" data-btn="2" aria-label="Light attack"><span class="tbtn-label">ATK</span></button>
       </div>
     </div>
   </div>

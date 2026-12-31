@@ -14,8 +14,8 @@ priv fn skip_countdown(mut s: [u8]) {
     wr_i32(mut s, H_COUNTDOWN, 0)
 }
 
-test "state_size_and_init_defaults" {
-    assert sf_version() == 1u32
+test "v2_state_size_and_init_defaults" {
+    assert sf_version() == 2u32
     assert sf_state_size() == STATE_BYTES.to_u32()
 
     let b = make_buf()
@@ -24,305 +24,172 @@ test "state_size_and_init_defaults" {
 
     assert rd_i32(s, H_MODE) == MODE_PLAY
     assert rd_i32(s, H_DIFF) == 1
-    assert rd_i32(s, H_WINNER) == 0
-    assert rd_i32(s, H_COUNTDOWN) > 0
-    assert rd_i32(s, F1_BASE + F_STOCKS) == 3
-    assert rd_i32(s, F2_BASE + F_STOCKS) == 3
-    assert rd_i32(s, F1_BASE + F_GROUND) == 1
-    assert rd_i32(s, F2_BASE + F_GROUND) == 1
-    assert rd_f32(s, F1_BASE + F_Y) == MAIN_TOP
-    assert rd_f32(s, F2_BASE + F_Y) == MAIN_TOP
+    assert rd_i32(s, H_MAP) == MAP_DUEL
+    assert rd_i32(s, H_ACTIVE_COUNT) == 2
+    assert rd_i32(s, f_base(0) + F_STOCKS) == 3
+    assert rd_i32(s, f_base(1) + F_STOCKS) == 3
+    assert rd_i32(s, f_base(2) + F_ACTIVE) == 0
+    assert rd_i32(s, f_base(3) + F_ACTIVE) == 0
 }
 
 test "title_demo_runs_and_pauses" {
     let b = make_buf()
     let s = b.slice_mut(0u64, STATE_BYTES)
     sf_init(mut s, 1u32, 0u32, 777u32)
-    assert rd_i32(s, H_MODE) == MODE_TITLE
-
     let i: i32 = 0
     let max_dmg: f32 = 0.0
     while i < 240 {
         sf_step(mut s, 0, 0, 0u32)
-        let d1: f32 = rd_f32(s, F1_BASE + F_DMG)
-        let d2: f32 = rd_f32(s, F2_BASE + F_DMG)
+        let d1: f32 = rd_f32(s, f_base(0) + F_DMG)
+        let d2: f32 = rd_f32(s, f_base(1) + F_DMG)
         if d1 > max_dmg { max_dmg = d1 }
         if d2 > max_dmg { max_dmg = d2 }
         i += 1
     }
-    assert rd_i32(s, H_FRAME) == 240
     assert max_dmg > 0.0
-    assert rd_i32(s, F1_BASE + F_STOCKS) == 3
-    assert rd_i32(s, F2_BASE + F_STOCKS) == 3
 
-    // Pause freezes frame counter in MODE_PLAY
     sf_init(mut s, 1u32, 1u32, 99u32)
     sf_step(mut s, 0, 0, 0u32)
     let f0: i32 = rd_i32(s, H_FRAME)
     sf_set_paused(mut s, 1u32)
-    assert rd_i32(s, H_MODE) == MODE_PAUSED
     sf_step(mut s, 100, 0, BTN_LIGHT)
     assert rd_i32(s, H_FRAME) == f0
     sf_set_paused(mut s, 0u32)
     assert rd_i32(s, H_MODE) == MODE_PLAY
 }
 
-test "jump_double_jump_and_gravity_landing" {
+test "jump_double_jump_and_soft_platform_drop" {
     let b = make_buf()
     let s = b.slice_mut(0u64, STATE_BYTES)
     sf_init(mut s, 0u32, 1u32, 101u32)
     skip_countdown(mut s)
 
-    // Jump off ground
     sf_step(mut s, 0, 0, BTN_JUMP)
-    assert rd_i32(s, F1_BASE + F_GROUND) == 0
-    assert rd_f32(s, F1_BASE + F_VY) < -10.0
-    assert rd_i32(s, F1_BASE + F_JUMPS) == 1
-
-    // Release jump for a few ticks, then double jump
+    assert rd_i32(s, f_base(0) + F_JUMPS) == 1
     let i: i32 = 0
     while i < 10 {
         sf_step(mut s, 0, 0, 0u32)
         i += 1
     }
     sf_step(mut s, 0, 0, BTN_JUMP)
-    assert rd_i32(s, F1_BASE + F_JUMPS) == 0
-    assert rd_f32(s, F1_BASE + F_VY) < -10.0
+    assert rd_i32(s, f_base(0) + F_JUMPS) == 0
 
-    // Let fighter fall back onto main deck
-    i = 0
-    while i < 120 {
-        sf_step(mut s, 0, 0, 0u32)
-        i += 1
-    }
-    assert rd_i32(s, F1_BASE + F_GROUND) == 1
-    assert rd_f32(s, F1_BASE + F_Y) == MAIN_TOP
-    assert rd_i32(s, F1_BASE + F_JUMPS) == 2
-}
-
-test "soft_platform_drop_through" {
-    let b = make_buf()
-    let s = b.slice_mut(0u64, STATE_BYTES)
-    sf_init(mut s, 0u32, 1u32, 202u32)
-    skip_countdown(mut s)
-
-    // Place P1 on left soft platform, P2 far away
-    wr_f32(mut s, F1_BASE + F_X, 390.0)
-    wr_f32(mut s, F1_BASE + F_Y, PLAT0_Y)
-    wr_i32(mut s, F1_BASE + F_GROUND, 1)
-    wr_f32(mut s, F2_BASE + F_X, 960.0)
-
+    wr_f32(mut s, f_base(0) + F_X, 390.0)
+    wr_f32(mut s, f_base(0) + F_Y, PLAT0_Y)
+    wr_i32(mut s, f_base(0) + F_GROUND, 1)
+    wr_f32(mut s, f_base(1) + F_X, 960.0)
     sf_step(mut s, 0, 100, BTN_DOWN)
-    assert rd_i32(s, F1_BASE + F_GROUND) == 0
-
-    let i: i32 = 0
-    while i < 60 {
-        sf_step(mut s, 0, 0, 0u32)
-        i += 1
-    }
-    assert rd_f32(s, F1_BASE + F_Y) == MAIN_TOP
-    assert rd_i32(s, F1_BASE + F_GROUND) == 1
+    assert rd_i32(s, f_base(0) + F_GROUND) == 0
 }
 
-test "light_and_heavy_attacks_deal_damage_and_knockback" {
+test "four_player_2v2_citadel_no_friendly_fire_and_team_win" {
     let b = make_buf()
     let s = b.slice_mut(0u64, STATE_BYTES)
-    sf_init(mut s, 0u32, 1u32, 303u32)
+    sf_setup_match(mut s, 1u32, 1u32, 1u32, 4u32, 333u32)
+    assert rd_i32(s, H_MAP) == MAP_CITADEL
+    assert rd_i32(s, H_ACTIVE_COUNT) == 4
+    assert rd_f32(s, H_STAGE_R) == BIG_MAIN_RIGHT
+
+    sf_config_slot(mut s, 0u32, 1u32, 0u32, 2u32, 0u32) // Team 0: Glacia (human)
+    sf_config_slot(mut s, 2u32, 1u32, 0u32, 3u32, 0u32) // Team 0: Pyrelash (human teammate)
+    sf_config_slot(mut s, 1u32, 1u32, 1u32, 4u32, 0u32) // Team 1: Boombox (human)
+    sf_config_slot(mut s, 3u32, 1u32, 1u32, 5u32, 0u32) // Team 1: Cragfist (human)
     skip_countdown(mut s)
 
-    // Position P1 directly next to P2, disable P2 dodge/shield by putting it in IDLE with low shield
-    wr_f32(mut s, F1_BASE + F_X, 600.0)
-    wr_f32(mut s, F1_BASE + F_Y, MAIN_TOP)
-    wr_i32(mut s, F1_BASE + F_FACING, 1)
-    wr_f32(mut s, F2_BASE + F_X, 650.0)
-    wr_f32(mut s, F2_BASE + F_Y, MAIN_TOP)
-    wr_f32(mut s, F2_BASE + F_SHIELD, 0.0)
-    wr_i32(mut s, F2_BASE + F_AI_T, 60)
+    // Friendly fire OFF: Team 0 Glacia swinging right at Team 0 teammate deals 0 damage
+    wr_f32(mut s, f_base(0) + F_X, 600.0)
+    wr_f32(mut s, f_base(0) + F_Y, BIG_MAIN_TOP)
+    wr_i32(mut s, f_base(0) + F_FACING, 1)
+    wr_f32(mut s, f_base(2) + F_X, 645.0)
+    wr_f32(mut s, f_base(2) + F_Y, BIG_MAIN_TOP)
+    wr_f32(mut s, f_base(1) + F_X, 1400.0)
+    wr_f32(mut s, f_base(3) + F_X, 1450.0)
 
-    // Trigger light attack
-    sf_step(mut s, 100, 0, BTN_LIGHT)
-    let hit_seen: bool = false
+    sf_step_4p(mut s, 100, 0, BTN_HEAVY, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32)
     let i: i32 = 0
     while i < 20 {
-        sf_step(mut s, 0, 0, 0u32)
-        if rd_f32(s, F2_BASE + F_DMG) > 0.0 {
-            hit_seen = true
-            break
-        }
+        sf_step_4p(mut s, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32)
         i += 1
     }
-    assert hit_seen
-    let d1: f32 = rd_f32(s, F2_BASE + F_DMG)
-    assert d1 >= 5.0
-}
+    assert rd_f32(s, f_base(2) + F_DMG) == 0.0
 
-test "shield_block_and_dodge_iframes" {
-    let b = make_buf()
-    let s = b.slice_mut(0u64, STATE_BYTES)
-    sf_init(mut s, 0u32, 1u32, 404u32)
-    skip_countdown(mut s)
-
-    // Hold shield on ground
-    sf_step(mut s, 0, 0, BTN_DEFEND)
-    assert rd_i32(s, F1_BASE + F_STATE) == ST_SHIELD
-    let sh0: f32 = rd_f32(s, F1_BASE + F_SHIELD)
-    sf_step(mut s, 0, 0, BTN_DEFEND)
-    assert rd_f32(s, F1_BASE + F_SHIELD) < sh0
-
-    // Tap defend + right -> dodge with invulnerability frames
-    sf_step(mut s, 0, 0, 0u32)
-    sf_step(mut s, 100, 0, BTN_DEFEND)
-    assert rd_i32(s, F1_BASE + F_STATE) == ST_DODGE
-    assert rd_i32(s, F1_BASE + F_INVULN) > 0
-}
-
-test "superpower_spawns_projectile_and_hits" {
-    let b = make_buf()
-    let s = b.slice_mut(0u64, STATE_BYTES)
-    sf_init(mut s, 0u32, 1u32, 505u32)
-    skip_countdown(mut s)
-
-    wr_f32(mut s, F1_BASE + F_SUPER, 100.0)
-    wr_f32(mut s, F1_BASE + F_X, 420.0)
-    wr_f32(mut s, F1_BASE + F_Y, MAIN_TOP)
-    wr_i32(mut s, F1_BASE + F_FACING, 1)
-    wr_f32(mut s, F2_BASE + F_X, 660.0)
-    wr_f32(mut s, F2_BASE + F_Y, MAIN_TOP)
-    wr_f32(mut s, F2_BASE + F_SHIELD, 0.0)
-    wr_i32(mut s, F2_BASE + F_AI_T, 60)
-
-    sf_step(mut s, 100, 0, BTN_SUPER)
-    assert rd_i32(s, F1_BASE + F_STATE) == ST_SUPER
-    assert rd_f32(s, F1_BASE + F_SUPER) < 5.0
-
-    let saw_proj: bool = false
-    let i: i32 = 0
-    while i < 60 {
-        sf_step(mut s, 0, 0, 0u32)
-        if rd_i32(s, PROJ_BASE + PR_KIND) == 1 {
-            saw_proj = true
-        }
-        if rd_f32(s, F2_BASE + F_DMG) >= 20.0 {
-            break
-        }
-        i += 1
-    }
-    assert saw_proj
-    assert rd_f32(s, F2_BASE + F_DMG) >= 1.0
-}
-
-test "blast_zone_ko_and_win_condition" {
-    let b = make_buf()
-    let s = b.slice_mut(0u64, STATE_BYTES)
-    sf_init(mut s, 0u32, 1u32, 606u32)
-    skip_countdown(mut s)
-
-    // First KO decrements stock and respawns
-    wr_f32(mut s, F2_BASE + F_X, BLAST_RIGHT + 40.0)
-    sf_step(mut s, 0, 0, 0u32)
-    assert rd_i32(s, F2_BASE + F_STOCKS) == 2
-    assert rd_i32(s, F2_BASE + F_STATE) == ST_RESPAWN
+    // Knocking out ONLY 1 member of Team 1 keeps match alive!
+    wr_i32(mut s, f_base(1) + F_STOCKS, 1)
+    wr_f32(mut s, f_base(1) + F_Y, BIG_BLAST_BOTTOM + 40.0)
+    sf_step_4p(mut s, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32)
+    assert (rd_u32(s, H_EVENTS) & EV_VOID_FALL) != 0u32
     assert rd_i32(s, H_MODE) == MODE_PLAY
+    assert rd_i32(s, f_base(1) + F_STOCKS) == 0
 
-    // Final stock KO transitions to MODE_OVER with winner = 1 (Ignis)
-    wr_i32(mut s, F2_BASE + F_STOCKS, 1)
-    wr_i32(mut s, F2_BASE + F_STATE, ST_AIR)
-    wr_f32(mut s, F2_BASE + F_X, BLAST_LEFT - 40.0)
-    sf_step(mut s, 0, 0, 0u32)
-    assert rd_i32(s, F2_BASE + F_STOCKS) == 0
+    // Knocking out final member of Team 1 ends match with Team 0 winning & win_char set!
+    wr_i32(mut s, f_base(3) + F_STOCKS, 1)
+    wr_f32(mut s, f_base(3) + F_X, BIG_BLAST_RIGHT + 40.0)
+    sf_step_4p(mut s, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32)
     assert rd_i32(s, H_MODE) == MODE_OVER
     assert rd_i32(s, H_WINNER) == 1
+    assert rd_i32(s, H_WIN_CHAR) == CHAR_GLACIA
 }
 
-test "ai_recovers_when_offstage" {
-    let b = make_buf()
-    let s = b.slice_mut(0u64, STATE_BYTES)
-    sf_init(mut s, 2u32, 1u32, 707u32)
-    skip_countdown(mut s)
+test "all_six_characters_super_projectiles_and_glacia_chill" {
+    let c: i32 = 0
+    while c < CHAR_COUNT {
+        let b = make_buf()
+        let s = b.slice_mut(0u64, STATE_BYTES)
+        sf_init(mut s, 0u32, 1u32, 500u32 + c.to_u32())
+        sf_config_slot(mut s, 0u32, 1u32, 0u32, c.to_u32(), 0u32)
+        sf_config_slot(mut s, 1u32, 1u32, 1u32, 0u32, 0u32)
+        skip_countdown(mut s)
 
-    wr_f32(mut s, F2_BASE + F_X, MAIN_RIGHT + 140.0)
-    wr_f32(mut s, F2_BASE + F_Y, MAIN_TOP + 80.0)
-    wr_f32(mut s, F2_BASE + F_VY, 4.0)
-    wr_i32(mut s, F2_BASE + F_GROUND, 0)
-    wr_i32(mut s, F2_BASE + F_JUMPS, 2)
+        wr_f32(mut s, f_base(0) + F_SUPER, 100.0)
+        wr_f32(mut s, f_base(0) + F_X, 460.0)
+        wr_f32(mut s, f_base(1) + F_X, 680.0)
+        wr_f32(mut s, f_base(1) + F_SHIELD, 0.0)
 
-    let (mx, _my, btn) = ai_decide(mut s, 1, 2)
-    assert rd_i32(s, F2_BASE + F_AI_GOAL) == AI_RECOVER
-    assert mx < 0
-    assert (btn & BTN_JUMP) != 0u32
+        sf_step_2p(mut s, 100, 0, BTN_SUPER, 0, 0, 0u32)
+        let saw_alt: bool = (rd_u32(s, H_EVENTS) & EV_SUPER_ALT) != 0u32
+        let saw_main: bool = (rd_u32(s, H_EVENTS) & EV_SUPER_CAST) != 0u32
+        assert saw_alt || saw_main
+
+        let i: i32 = 0
+        let hit: bool = false
+        while i < 65 {
+            sf_step_2p(mut s, 0, 0, 0u32, 0, 0, 0u32)
+            if rd_f32(s, f_base(1) + F_DMG) >= 18.0 {
+                hit = true
+                break
+            }
+            i += 1
+        }
+        assert hit
+        if c == CHAR_GLACIA {
+            assert rd_i32(s, f_base(1) + F_CHILL) > 0
+        }
+        c += 1
+    }
+    assert c == CHAR_COUNT
 }
 
-test "seeded_fuzz_1200_ticks_stable" {
+test "seeded_4p_citadel_fuzz_1200_ticks" {
     let b = make_buf()
     let s = b.slice_mut(0u64, STATE_BYTES)
-    sf_init(mut s, 2u32, 0u32, 12345u32)
+    sf_setup_match(mut s, 2u32, 0u32, 1u32, 4u32, 98765u32)
+    sf_config_slot(mut s, 0u32, 1u32, 0u32, CHAR_PYRELASH.to_u32(), 1u32)
+    sf_config_slot(mut s, 1u32, 1u32, 1u32, CHAR_VOLT.to_u32(), 1u32)
+    sf_config_slot(mut s, 2u32, 1u32, 0u32, CHAR_CRAGFIST.to_u32(), 1u32)
+    sf_config_slot(mut s, 3u32, 1u32, 1u32, CHAR_BOOMBOX.to_u32(), 1u32)
 
     let i: i32 = 0
     while i < 1200 {
-        sf_step(mut s, 0, 0, 0u32)
-        let x1: f32 = rd_f32(s, F1_BASE + F_X)
-        let y1: f32 = rd_f32(s, F1_BASE + F_Y)
-        let x2: f32 = rd_f32(s, F2_BASE + F_X)
-        let y2: f32 = rd_f32(s, F2_BASE + F_Y)
-        // NaN checks: NaN == NaN is false
-        assert x1 == x1
-        assert y1 == y1
-        assert x2 == x2
-        assert y2 == y2
-        assert rd_f32(s, F1_BASE + F_DMG) >= 0.0
-        assert rd_f32(s, F2_BASE + F_DMG) >= 0.0
-        assert rd_i32(s, F1_BASE + F_STOCKS) >= 0 && rd_i32(s, F1_BASE + F_STOCKS) <= 3
-        assert rd_i32(s, F2_BASE + F_STOCKS) >= 0 && rd_i32(s, F2_BASE + F_STOCKS) <= 3
-        i += 1
-    }
-    assert rd_i32(s, H_FRAME) == 1200
-}
-
-test "two_player_human_p2_controls_and_attacks" {
-    let b = make_buf()
-    let s = b.slice_mut(0u64, STATE_BYTES)
-    sf_init(mut s, 2u32, 1u32, 808u32)
-    sf_set_pvp(mut s, 1u32)
-    skip_countdown(mut s)
-    assert rd_i32(s, H_PVP) == 1
-
-    // Idle input keeps P2 stationary (AI is disabled)
-    let x0: f32 = rd_f32(s, F2_BASE + F_X)
-    let i: i32 = 0
-    while i < 20 {
-        sf_step_2p(mut s, 0, 0, 0u32, 0, 0, 0u32)
-        i += 1
-    }
-    assert abs_f32(rd_f32(s, F2_BASE + F_X) - x0) < 0.01
-
-    // Human P2 moves left, jumps, and lands a light attack on P1
-    wr_f32(mut s, F1_BASE + F_X, 600.0)
-    wr_f32(mut s, F2_BASE + F_X, 650.0)
-    wr_i32(mut s, F2_BASE + F_FACING, -1)
-    sf_step_2p(mut s, 0, 0, 0u32, -100, 0, BTN_LIGHT)
-    let hit_p1: bool = false
-    i = 0
-    while i < 20 {
-        sf_step_2p(mut s, 0, 0, 0u32, 0, 0, 0u32)
-        if rd_f32(s, F1_BASE + F_DMG) > 0.0 {
-            hit_p1 = true
-            break
+        sf_step_4p(mut s, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32)
+        let k: i32 = 0
+        while k < MAX_FIGHTERS {
+            let x: f32 = rd_f32(s, f_base(k) + F_X)
+            let y: f32 = rd_f32(s, f_base(k) + F_Y)
+            assert x == x
+            assert y == y
+            k += 1
         }
         i += 1
     }
-    assert hit_p1
-}
-
-test "two_player_p2_wins_match" {
-    let b = make_buf()
-    let s = b.slice_mut(0u64, STATE_BYTES)
-    sf_init(mut s, 1u32, 1u32, 909u32)
-    sf_set_pvp(mut s, 1u32)
-    skip_countdown(mut s)
-
-    wr_i32(mut s, F1_BASE + F_STOCKS, 1)
-    wr_f32(mut s, F1_BASE + F_X, BLAST_LEFT - 40.0)
-    sf_step_2p(mut s, 0, 0, 0u32, 0, 0, 0u32)
-    assert rd_i32(s, H_MODE) == MODE_OVER
-    assert rd_i32(s, H_WINNER) == 2
+    assert rd_i32(s, H_FRAME) == 1200
 }

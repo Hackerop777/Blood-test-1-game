@@ -33,12 +33,12 @@
   <rect x="298" y="34" width="196" height="102" rx="14" fill="#17203d" stroke="#fbbf24" stroke-width="2"/>
   <text x="396" y="72" text-anchor="middle" font-family="ui-monospace,monospace" font-size="15" font-weight="900" fill="#fde68a">skyforge.wasm</text>
   <text x="396" y="96" text-anchor="middle" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="700" fill="#cbd5e1">wasm32-unknown</text>
-  <text x="396" y="116" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" fill="#94a3b8">57 KB • 0 imports</text>
+  <text x="396" y="116" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" fill="#94a3b8">64 KB • 0 imports</text>
 
   <!-- Node 3 -->
   <rect x="572" y="34" width="212" height="102" rx="14" fill="#17203d" stroke="#22d3ee" stroke-width="2"/>
-  <text x="678" y="72" text-anchor="middle" font-family="ui-monospace,monospace" font-size="15" font-weight="900" fill="#7dd3fc">5,120 B Buffer</text>
-  <text x="678" y="96" text-anchor="middle" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="700" fill="#cbd5e1">Int32 / Float32 View</text>
+  <text x="678" y="72" text-anchor="middle" font-family="ui-monospace,monospace" font-size="15" font-weight="900" fill="#7dd3fc">8,192 B Buffer</text>
+  <text x="678" y="96" text-anchor="middle" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="700" fill="#cbd5e1">4P Teams • 6 Heroes</text>
   <text x="678" y="116" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" fill="#94a3b8">Zero-copy @ 60 Hz</text>
 
   <!-- Node 4 -->

@@ -98,7 +98,7 @@ pub fn spawn_afterimage(mut s: [u8], owner: i32, x: f32, y: f32, facing: i32) {
     }
     let b: u64 = AFT_BASE + slot * AFT_STRIDE
     wr_i32(mut s, b + AF_ACTIVE, 1)
-    wr_i32(mut s, b + AF_OWNER, owner)
+    wr_i32(mut s, b + AF_CHAR, owner)
     wr_f32(mut s, b + AF_X, x)
     wr_f32(mut s, b + AF_Y, y)
     wr_f32(mut s, b + AF_ALPHA, 0.72)
@@ -127,7 +127,7 @@ pub fn spawn_popup(mut s: [u8], x: f32, y: f32, dmg: i32, owner: i32) {
     wr_f32(mut s, b + PP_X, x + rng_range(mut s, -12.0, 12.0))
     wr_f32(mut s, b + PP_Y, y - 48.0)
     wr_i32(mut s, b + PP_VAL, dmg)
-    wr_i32(mut s, b + PP_OWNER, owner)
+    wr_i32(mut s, b + PP_TEAM, owner)
     wr_f32(mut s, b + PP_LIFE, 1.0)
 }
 
@@ -181,6 +181,19 @@ pub fn tick_vfx(mut s: [u8]) {
                 vx *= 0.93
                 vy += 0.25
                 decay = 0.050
+            } else if kind == PK_ICE {
+                vx *= 0.94
+                vy += 0.06
+                decay = 0.044
+            } else if kind == PK_SONIC {
+                vx *= 0.96
+                vy *= 0.96
+                sz += 0.8
+                decay = 0.060
+            } else if kind == PK_STONE {
+                vx *= 0.92
+                vy += 0.34
+                decay = 0.040
             } else {
                 vx *= 0.92
                 vy += 0.18
