@@ -4,9 +4,9 @@
 
 <p>
   <img src="https://img.shields.io/badge/Language-Blood%200.0.28-ff6b2b?style=for-the-badge" alt="Language: Blood 0.0.28" />
-  <img src="https://img.shields.io/badge/Target-WebAssembly%2058KB-654ff0?style=for-the-badge&logo=webassembly&logoColor=white" alt="WebAssembly 58KB" />
-  <img src="https://img.shields.io/badge/Imports-Zero-22d3ee?style=for-the-badge" alt="Zero Imports" />
-  <img src="https://img.shields.io/badge/Tests-10%2F10%20Passing-4ade80?style=for-the-badge" alt="10/10 Blood Tests Passing" />
+  <img src="https://img.shields.io/badge/Target-WebAssembly%2057KB-654ff0?style=for-the-badge&logo=webassembly&logoColor=white" alt="WebAssembly 57KB" />
+  <img src="https://img.shields.io/badge/Multiplayer-WebRTC%20Room%20Codes-22d3ee?style=for-the-badge" alt="WebRTC Room Codes" />
+  <img src="https://img.shields.io/badge/Tests-12%2F12%20Passing-4ade80?style=for-the-badge" alt="12/12 Blood Tests Passing" />
   <img src="https://img.shields.io/badge/Deploy-Vercel%20Ready-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Vercel Ready" />
 </p>
 
@@ -14,34 +14,45 @@
 
 <br />
 
-<img src="./assets/stats-bar.svg" alt="Verified Metrics: 58 KB Wasm, 0 Imports, 60 Hz Fixed Step, 10/10 Blood Tests, 5,120 B Zero-Copy State, 3x QA Pass" width="100%" />
+<img src="./assets/stats-bar.svg" alt="Verified Metrics: 57 KB Wasm, 0 Imports, 60 Hz Fixed Step, 12/12 Blood Tests, 5,120 B Zero-Copy State, 3x QA Pass" width="100%" />
 
 <p>
-  <strong>A fast, Brawlhalla-inspired 2D platform fighter whose entire simulation engine is written in the <a href="https://github.com/anomalyco/blood">Blood</a> programming language and compiled to a zero-dependency 58 KB WebAssembly module.</strong><br />
-  Built for <strong>desktop keyboards</strong>, <strong>tablets</strong>, <strong>landscape phones</strong>, <strong>portrait phones</strong>, and optional <strong>gamepads</strong>.
+  <strong>A fast, Brawlhalla-inspired 2D platform fighter whose entire simulation engine is written in the <a href="https://github.com/anomalyco/blood">Blood</a> programming language and compiled to a zero-dependency 57 KB WebAssembly module.</strong><br />
+  Play <strong>VS CPU</strong>, <strong>Online with 6-character Room Codes</strong> (serverless WebRTC P2P — 100% static on Vercel), or <strong>Local 2-Player</strong> on desktop, tablet, and mobile.
 </p>
 
 <p>
+  <a href="#-online-multiplayer--local-2p">Multiplayer</a> •
   <a href="#-live-arena-preview">Preview</a> •
   <a href="#-real-gameplay-screenshots">Screenshots</a> •
   <a href="#-fighters--superpowers">Fighters</a> •
   <a href="#-controls">Controls</a> •
   <a href="#-architecture">Architecture</a> •
-  <a href="#-deploy-to-vercel">Deploy</a> •
-  <a href="#-build-from-source">Build</a>
+  <a href="#-deploy-to-vercel">Deploy</a>
 </p>
 
 </div>
 
 <img src="./assets/divider.svg" alt="" width="100%" />
 
+## 🌐 Online Multiplayer &amp; Local 2P
+
+No backend server required — **Skyforge Clash** connects players peer-to-peer over **WebRTC DataChannels** (via vendored `PeerJS`) while staying 100% static on Vercel:
+
+- **Create Room** — Host gets a crisp 6-character code (e.g. `QU4M2A`) plus **Copy Code** and **Copy Link** (`?room=QU4M2A`) buttons.
+- **Join with Code** — Friend enters the code (or clicks the invite link, which auto-selects **ONLINE** and prefills the code) and connects straight into live combat.
+- **Host-Authoritative Sync** — Host runs `sf_step_2p` inside Blood/Wasm at `60 Hz`, Guest streams tiny input packets, and Host broadcasts compact binary state snapshots (`4,544` bytes) with accumulated `H_EVENTS` SFX bits and live **RTT ping (`ms`)** — zero desyncs!
+- **Synced Rematch, Pause &amp; Disconnect Handling** — Perspective-aware `VICTORY` / `DEFEAT` screens (`IGNIS YOU` on Host, `YOU VOLT` on Guest). Mobile/tablet touch controls automatically control Volt when playing as Guest.
+- **Local 2-Player Mode** — Share one keyboard (`P1: WASD + J/K/L/U`, `P2: Arrows + 1/2/3/0`).
+
+<img src="./assets/divider.svg" alt="" width="100%" />
+
 ## ✨ Highlights
 
-- **100% Pure Blood Simulation (`caps: []`)** — Zero `unsafe`, zero external Wasm imports, zero mutable globals. Physics, hitboxes, knockback scaling, hitstop, dodge i-frames, shield/guard break, projectiles, VFX particles, and 3-difficulty FSM AI all run inside Blood.
+- **100% Pure Blood Simulation (`caps: []`)** — Zero `unsafe`, zero external Wasm imports, zero mutable globals. Physics, hitboxes, knockback scaling, hitstop, dodge i-frames, shield/guard break, projectiles, VFX particles, 2P human input, and 3-difficulty FSM AI all run inside Blood.
 - **Zero-Copy 60 Hz Bridge** — The entire world state lives in a single flat `5,120`-byte (`1,280 × 32-bit`) little-endian buffer shared between Blood/Wasm and JavaScript via `Int32Array` / `Float32Array` views.
-- **Mobile & Tablet First Touch UI** — True multi-touch analog **virtual joystick** (Pointer Capture) + ergonomic **5-button combat pad** (`JMP`, `ATK`, `HVY`, `DEF`, `SUP`) with a live radial super-charge ring, safe-area inset support, and dynamic viewport camera framing.
-- **Procedural Visuals & Sound** — Custom Canvas 2D twilight-forge arena, articulated fighters with billowing capes/scarves, weapon swing arcs, KO blast pillars, and Web Audio SFX synthesized from Blood's `H_EVENTS` bitmask.
-- **3-Round Independent QA Verified** — Playtested end-to-end across `1280×720`, `1024×768`, `667×375`, and `390×844` with zero console errors, zero clipping, and zero overlapping controls.
+- **Mobile &amp; Tablet First Touch UI** — True multi-touch analog **virtual joystick** (Pointer Capture) + ergonomic **5-button combat pad** (`JMP`, `ATK`, `HVY`, `DEF`, `SUP`) with a live radial super-charge ring, safe-area inset support, and dynamic viewport camera framing.
+- **Procedural Visuals &amp; Sound** — Custom Canvas 2D twilight-forge arena, articulated fighters with billowing capes/scarves, weapon swing arcs, KO blast pillars, and Web Audio SFX synthesized from Blood's `H_EVENTS` bitmask.
 
 <img src="./assets/divider.svg" alt="" width="100%" />
 
@@ -59,18 +70,18 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="./assets/screenshots/landscape-combat.png" alt="Compact landscape phone gameplay with touch controls" width="100%" />
-      <br /><sub><b>Compact Landscape Phone (667×375)</b><br />Single-row HUD, full stage visible, corner joystick &amp; live <code>SUP 63%</code> ring</sub>
+      <img src="./assets/screenshots/online-match.png" alt="Live 2-tab WebRTC online match with room code QU4M2A" width="100%" />
+      <br /><sub><b>Live Online P2P Match (<code>ROOM QU4M2A</code>)</b><br />Host view (<code>IGNIS YOU</code> vs <code>P2 VOLT</code>), verified at <code>31 ms</code> ping</sub>
     </td>
     <td align="center" width="50%">
-      <img src="./assets/screenshots/match-over.png" alt="Match over defeat modal" width="100%" />
-      <br /><sub><b>Match Over Overlay</b><br />Stats summary, persistent difficulty selector &amp; instant rematch</sub>
+      <img src="./assets/screenshots/landscape-combat.png" alt="Compact landscape phone gameplay with touch controls" width="100%" />
+      <br /><sub><b>Compact Landscape Phone (667×375)</b><br />Single-row HUD, full stage visible, corner joystick &amp; live <code>SUP 63%</code> ring</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="./assets/screenshots/mobile-hit.png" alt="Portrait mobile active hit with damage popup" height="440" />
-      <br /><sub><b>Portrait Mobile Combat (390×844)</b><br /><code>+15</code> hit popup, rising damage %, unobstructed upper-arena framing</sub>
+      <img src="./assets/screenshots/mobile-online.png" alt="Mobile portrait Online room code UI" height="440" />
+      <br /><sub><b>Mobile Online Lobby (390×844)</b><br />Mode tabs, Create Room &amp; 6-character code join input</sub>
     </td>
     <td align="center" width="50%">
       <img src="./assets/screenshots/mobile-ko.png" alt="Portrait mobile KO banner and respawn halo" height="440" />
@@ -83,13 +94,13 @@
 
 ## ⚔️ Fighters &amp; Superpowers
 
-| | 🔥 **IGNIS** (`P1 / YOU`) | ⚡ **VOLT** (`P2 / CPU`) |
+| | 🔥 **IGNIS** (`P1 / HOST`) | ⚡ **VOLT** (`P2 / CPU / GUEST`) |
 | :--- | :--- | :--- |
 | **Archetype** | Solar Ember Knight | Storm Striker |
 | **Signature Weapon** | Blazing Solar Greatsword | Crackling Tempest Spear |
 | **Superpower (at 100%)** | **Solar Meteor** — arcing fireball (`kind 1`, heavy explosion knockback) | **Tempest Bolt** — laser-fast lightning lance (`kind 2`, straight high-speed strike) |
 | **Visual Flair** | Horned solar helm, crimson-ember cape | Swept lightning visor fin, electric-cyan scarf |
-| **AI Modes** | Live demo fighter on Title screen | **Easy** / **Normal** / **Hard** FSM AI (recovery, shield/dodge, spacing, combos) |
+| **Control Modes** | Human (Host / P1) or Title Demo AI | Human (Online Guest / Local P2) or **Easy / Normal / Hard** AI |
 
 ### Core Move Frame Data (60 Hz)
 
@@ -105,18 +116,18 @@
 
 ## 🎮 Controls
 
-| Action | Mobile / Tablet (Touch) | Desktop (Keyboard) | Gamepad |
+| Action | Mobile / Tablet (Touch) | Desktop (VS CPU / Online) | Local 2P — P2 (Volt) |
 | :--- | :--- | :--- | :--- |
-| **Move / Aim** | Drag **left analog joystick** | `A` / `D` or `←` / `→` | Left Stick / D-Pad |
-| **Drop Through / Fast-Fall** | Pull joystick **down** | `S` or `↓` | Down |
-| **Jump / Double Jump** | **`JMP`** | `W`, `↑`, or `Space` | `A` / `Y` |
-| **Light Attack** | **`ATK`** | `J` or `Z` | `X` |
-| **Heavy Attack** | **`HVY`** | `K` or `X` | `B` |
-| **Shield / Dodge** | **`DEF`** *(hold = shield, tap + move = dodge)* | `L` or `C` | `LB` / `RB` |
-| **Superpower (100%)** | **`SUP`** *(live radial charge ring)* | `U`, `I`, or `Shift` | `LT` / `RT` |
-| **Pause / Restart** | Top-bar pause icon | `P` / `Esc` · `R` restart | — |
+| **Move / Aim** | Drag **left analog joystick** | `A` / `D` or `←` / `→` | `←` / `→` |
+| **Drop / Fast-Fall** | Pull joystick **down** | `S` or `↓` | `↓` |
+| **Jump ×2** | **`JMP`** | `W`, `↑`, or `Space` | `↑` |
+| **Light Attack** | **`ATK`** | `J` or `Z` | `1` / Numpad `1` |
+| **Heavy Attack** | **`HVY`** | `K` or `X` | `2` / Numpad `2` |
+| **Shield / Dodge** | **`DEF`** *(hold = shield, tap + move = dodge)* | `L` or `C` | `3` / Numpad `3` |
+| **Superpower (100%)** | **`SUP`** *(live radial charge ring)* | `U`, `I`, or `Shift` | `0` / Numpad `0` |
+| **Pause / Restart** | Top-bar pause icon | `P` / `Esc` · `R` restart | `P` / `Esc` |
 
-> Touch controls auto-enable on touch devices and can also be toggled manually from the controller icon in the top HUD bar.
+> Hardware gamepads are also supported automatically. Touch controls auto-enable on touch devices and can be toggled manually from the controller icon in the top HUD bar.
 
 <img src="./assets/divider.svg" alt="" width="100%" />
 
@@ -128,12 +139,13 @@
 
 ```mermaid
 flowchart LR
-    A["Input Layer\n(Touch Joystick / Keys / Gamepad)"] --> B["app.js\n(60 Hz Fixed Accumulator)"]
-    B -->|"sf_step(ptr, 5120, mx, my, btn)"| C["skyforge.wasm\n(Pure Blood Engine — 58 KB)"]
-    C -->|"Writes LE 32-bit words"| D["Shared Buffer\n(5,120 B / 1,280 Words)"]
-    D -->|"Zero-copy Float32 / Int32 view"| E["render.js\n(Canvas 2D + Safe Camera)"]
+    G["Guest Browser\n(Touch / Keys / Pad)"] -.->|"WebRTC DataChannel\n(Input + Ping)"| H["Host app.js\n(60 Hz Fixed Accumulator)"]
+    P1["Host Input\n(Ignis)"] --> H
+    H -->|"sf_step_2p(ptr, 5120, ...)"| C["skyforge.wasm\n(Pure Blood — 57 KB)"]
+    C -->|"LE 32-bit words"| D["Shared Buffer\n(5,120 B / 1,280 Words)"]
+    D -->|"Zero-copy snapshot (30 Hz)"| G
+    D -->|"Float32 / Int32 view"| E["render.js\n(Canvas 2D + Safe Camera)"]
     D -->|"H_EVENTS bitmask"| F["audio.js\n(Procedural Web Audio SFX)"]
-    D -->|"HUD snapshot"| G["index.html / styles.css\n(Responsive Touch UI)"]
 ```
 
 <details>
@@ -143,26 +155,22 @@ flowchart LR
 .
 ├── package.blood         # Blood package manifest (caps: [], ffi: ["sf_*"])
 ├── layout.blood          # Stage constants, bitmasks & 5,120-byte buffer schema
-├── sim.blood             # 60 Hz platform fighter physics, hitboxes, combat & camera
+├── sim.blood             # 60 Hz physics, hitboxes, combat, 2P stepping & camera
 ├── ai.blood              # 3-difficulty FSM AI & live title demo brain
 ├── vfx.blood             # Particles, dash afterimages & damage popup pools
-├── main.blood            # WebAssembly exported ABI (sf_version..sf_set_difficulty)
-├── game_tests.blood      # 10 unit + 1,200-tick fuzz tests
-├── assets/
-│   ├── banner.svg        # Animated README title banner
-│   ├── stats-bar.svg     # Animated telemetry strip
-│   ├── live-duel.svg     # Animated arena preview loop
-│   ├── pipeline.svg      # Animated architecture diagram
-│   ├── divider.svg       # Animated beam section divider
-│   ├── hero-art.jpg      # Key art illustration (Ignis vs Volt)
-│   └── screenshots/      # Real QA-verified gameplay screenshots
+├── main.blood            # Wasm exports (sf_version..sf_step_2p, sf_set_pvp)
+├── game_tests.blood      # 12 unit + 1,200-tick fuzz tests (incl. 2P tests)
+├── assets/               # Animated SVGs, hero key art & real QA screenshots
 └── web/
-    ├── index.html        # App shell, HUD, overlays & touch controls DOM
-    ├── styles.css        # Responsive layout (desktop / tablet / mobile / safe areas)
-    ├── app.js            # Wasm loader, 60 Hz loop, multi-touch, keyboard & gamepad
+    ├── vendor/
+    │   └── peerjs.min.js # Self-contained PeerJS library (zero CDN needed)
+    ├── index.html        # App shell, HUD, mode tabs, room lobby & touch DOM
+    ├── styles.css        # Responsive desktop / tablet / mobile / safe-area CSS
+    ├── net.js            # Serverless WebRTC room code & snapshot sync manager
+    ├── app.js            # Wasm loader, 60 Hz loop, multi-touch, keys & P2P
     ├── render.js         # Procedural Canvas 2D renderer & safe-frame camera
     ├── audio.js          # Web Audio procedural SFX engine
-    ├── skyforge.wasm     # Prebuilt release Wasm binary (58 KB, 0 imports)
+    ├── skyforge.wasm     # Prebuilt release Wasm binary (57 KB, 0 imports)
     └── vercel.json       # Explicit application/wasm MIME & security headers
 ```
 
@@ -173,7 +181,7 @@ flowchart LR
 
 | Word Range | Section | Contents |
 | :---: | :--- | :--- |
-| `0 .. 23` | **Header** | `mode`, `winner`, `diff`, `frame`, `hitstop`, `shake`, `ko_flash`, `ko_side`, `ko_x/y`, `ko_who`, `events`, `rng`, `match_f`, `countdown`, `cam_x/y/zoom`, previous button masks, stage bounds |
+| `0 .. 24` | **Header** | `mode`, `winner`, `diff`, `frame`, `hitstop`, `shake`, `ko_flash`, `ko_side`, `ko_x/y`, `ko_who`, `events`, `rng`, `match_f`, `countdown`, `cam_x/y/zoom`, previous button masks, stage bounds, `pvp` flag |
 | `32 .. 95` | **Fighters (`P1`, `P2`)** | Position, velocity, facing, FSM state & frame, damage `%`, stocks, shield, super, coyote/buffer timers, invulnerability, hitstun, squash/stretch, AI state, KO count |
 | `96 .. 111` | **Active Hitboxes** | `2 × 8` words (`active`, `x`, `y`, `hw`, `hh`, `kind`, `age`) |
 | `112 .. 175` | **Projectiles** | `8 × 8` words (Solar Meteor / Tempest Bolt) |
@@ -183,25 +191,11 @@ flowchart LR
 
 </details>
 
-<details>
-<summary><strong>✅ 3-Round Independent QA Verification Summary</strong></summary>
-
-Every round used a fresh browser playtester across `1280×720`, `1024×768`, `667×375`, and `390×844`:
-
-- **Fixed:** Stage horizontal clipping on non-16:9 / portrait viewports via clamped safe-rectangle camera fitting.
-- **Fixed:** Compact landscape (`667×375`) crowding via a single-row HUD and corner-hugging touch pad (`44–52px` buttons).
-- **Fixed:** Intermittent `Easy → Normal` difficulty UI drift by syncing strictly from authoritative Wasm `H_DIFF`.
-- **Fixed:** Title screen demo HUD & overhead tag accurately switching between `AI` (title demo) and `YOU` / `P1` (active play).
-- **Fixed:** Desktop `.kbd-legend` wrapped onto 2 lines; locked to a single `29px` pill clear below the island underside rock.
-- **Final Sign-Off:** **`PASS`** — Zero console errors, zero overlaps, zero clipping across all 4 viewports.
-
-</details>
-
 <img src="./assets/divider.svg" alt="" width="100%" />
 
 ## 🚀 Deploy to Vercel
 
-No build step is needed because [`web/skyforge.wasm`](./web/skyforge.wasm) is prebuilt and committed.
+No build step or backend server is needed — [`web/skyforge.wasm`](./web/skyforge.wasm) and [`web/vendor/peerjs.min.js`](./web/vendor/peerjs.min.js) are prebuilt and committed.
 
 1. Import this repository in **Vercel** (**Add New → Project**).
 2. Set:
@@ -224,7 +218,7 @@ npx vercel --prod
 Requires [Blood](https://github.com/anomalyco/blood) (`0.0.28`+) and `lld` (`wasm-ld`) for targeting `wasm32-unknown-unknown`:
 
 ```bash
-# Type/borrow check, lint & run the 10-test suite
+# Type/borrow check, lint & run the 12-test suite
 blood check
 blood lint
 blood test
@@ -241,8 +235,8 @@ python3 -m http.server 8765 --directory web
 
 <div align="center">
 
-<p><strong>Built with 🔥 Blood + WebAssembly ⚡</strong><br />
-<sub><em>No frameworks. No bundlers. No runtime imports. Just 58 KB of pure platform fighter.</em></sub></p>
+<p><strong>Built with 🔥 Blood + WebAssembly + WebRTC ⚡</strong><br />
+<sub><em>No frameworks. No bundlers. No backend server. Just 57 KB of pure platform fighter.</em></sub></p>
 
 <img src="./assets/banner.svg" alt="" width="240" />
 

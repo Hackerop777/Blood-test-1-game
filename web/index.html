@@ -36,7 +36,7 @@
         </div>
         <div class="card-info">
           <div class="card-top">
-            <span class="fighter-name">IGNIS <small id="p1-role">YOU</small></span>
+            <span class="fighter-name">IGNIS <small id="p1-role">AI</small></span>
             <span class="dmg-readout" id="p1-dmg">0%</span>
           </div>
           <div class="meter-row">
@@ -60,6 +60,7 @@
       <div class="hud-center">
         <div class="match-meta">
           <span class="diff-chip" id="hud-diff">NORMAL</span>
+          <span class="ping-chip" id="hud-ping" hidden>-- ms</span>
           <span class="timer-chip" id="hud-timer">00:00</span>
         </div>
         <div class="hud-actions">
@@ -92,12 +93,12 @@
         </div>
       </div>
 
-      <!-- P2 Volt (CPU) -->
-      <section class="fighter-card p2" aria-label="CPU Volt status">
+      <!-- P2 Volt -->
+      <section class="fighter-card p2" aria-label="Player 2 Volt status">
         <div class="card-info">
           <div class="card-top">
             <span class="dmg-readout" id="p2-dmg">0%</span>
-            <span class="fighter-name"><small>CPU</small> VOLT</span>
+            <span class="fighter-name"><small id="p2-role">AI</small> VOLT</span>
           </div>
           <div class="meter-row">
             <div class="stocks" id="p2-stocks" aria-label="Volt lives remaining">
@@ -139,31 +140,99 @@
         </h1>
         <p class="title-sub">Ignis vs. Volt — 2D Platform Fighter</p>
 
-        <div class="diff-group" role="group" aria-label="Select CPU difficulty">
-          <button type="button" class="diff-btn" data-diff="0" aria-pressed="false">Easy</button>
-          <button type="button" class="diff-btn active" data-diff="1" aria-pressed="true">Normal</button>
-          <button type="button" class="diff-btn" data-diff="2" aria-pressed="false">Hard</button>
+        <!-- Play Mode Selector -->
+        <div class="mode-tabs" role="tablist" aria-label="Game mode">
+          <button type="button" class="mode-tab active" data-playmode="cpu" role="tab" aria-selected="true">VS CPU</button>
+          <button type="button" class="mode-tab" data-playmode="online" role="tab" aria-selected="false">ONLINE</button>
+          <button type="button" class="mode-tab" data-playmode="local" role="tab" aria-selected="false">LOCAL 2P</button>
         </div>
 
-        <button type="button" class="cta-btn" id="btn-play">
-          <span>PLAY</span>
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-            <polygon points="6,4 20,12 6,20"/>
-          </svg>
-        </button>
+        <!-- VS CPU panel -->
+        <div class="mode-pane" id="pane-cpu">
+          <div class="diff-group" role="group" aria-label="Select CPU difficulty">
+            <button type="button" class="diff-btn" data-diff="0" aria-pressed="false">Easy</button>
+            <button type="button" class="diff-btn active" data-diff="1" aria-pressed="true">Normal</button>
+            <button type="button" class="diff-btn" data-diff="2" aria-pressed="false">Hard</button>
+          </div>
+          <button type="button" class="cta-btn" id="btn-play">
+            <span>PLAY</span>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+              <polygon points="6,4 20,12 6,20"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- ONLINE Room Code panel -->
+        <div class="mode-pane" id="pane-online" hidden>
+          <button type="button" class="cta-btn cta-online" id="btn-create-room">
+            <span>CREATE ROOM</span>
+          </button>
+          <div class="join-divider"><span>OR JOIN WITH CODE</span></div>
+          <form class="join-row" id="form-join-room">
+            <input
+              type="text"
+              id="input-room-code"
+              class="room-input"
+              maxlength="6"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              placeholder="ABC123"
+              aria-label="6-character room code"
+            />
+            <button type="submit" class="sec-btn btn-join" id="btn-join-room">JOIN</button>
+          </form>
+          <p class="inline-err" id="online-inline-err" role="alert" hidden></p>
+        </div>
+
+        <!-- LOCAL 2P panel -->
+        <div class="mode-pane" id="pane-local" hidden>
+          <div class="local-keys">
+            <div><strong class="tag-p1">P1 Ignis</strong><br/><span>WASD · J Light · K Heavy · L Def · U Super</span></div>
+            <div><strong class="tag-p2">P2 Volt</strong><br/><span>Arrows · 1 Light · 2 Heavy · 3 Def · 0 Super</span></div>
+          </div>
+          <button type="button" class="cta-btn" id="btn-play-local">
+            <span>START 2P</span>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+              <polygon points="6,4 20,12 6,20"/>
+            </svg>
+          </button>
+        </div>
 
         <div class="title-hints">
           <span><strong>Touch / Tablet:</strong> Left Joystick + Action Pad</span>
-          <span class="hint-desktop"><strong>Keyboard:</strong> A/D Move · W/Space Jump · S Drop · J Light · K Heavy · L Defend · U/Shift Super</span>
+          <span class="hint-desktop"><strong>Online:</strong> Share a 6-character Room Code or invite link — plays peer-to-peer on Vercel</span>
         </div>
       </div>
     </main>
+
+    <!-- Online Room Waiting / Lobby Modal -->
+    <section class="overlay overlay-modal" id="overlay-lobby" hidden aria-modal="true" role="dialog" aria-labelledby="lobby-title">
+      <div class="modal-card lobby-card">
+        <div class="lobby-badge" id="lobby-role-badge">HOST • IGNIS</div>
+        <h2 id="lobby-title">ROOM READY</h2>
+        <div class="room-code-box" id="room-code-box" hidden>
+          <span class="room-code-label">SHARE THIS CODE</span>
+          <div class="room-code-value" id="lobby-room-code">------</div>
+          <div class="room-copy-row">
+            <button type="button" class="copy-btn" id="btn-copy-code">COPY CODE</button>
+            <button type="button" class="copy-btn" id="btn-copy-link">COPY LINK</button>
+          </div>
+        </div>
+        <div class="lobby-status-row">
+          <span class="spinner" id="lobby-spinner" aria-hidden="true"></span>
+          <span id="lobby-status-text">Waiting for opponent to join…</span>
+        </div>
+        <p class="inline-err" id="lobby-err" role="alert" hidden></p>
+        <button type="button" class="sec-btn ghost" id="btn-cancel-room">CANCEL</button>
+      </div>
+    </section>
 
     <!-- Pause Overlay -->
     <section class="overlay overlay-modal" id="overlay-pause" hidden aria-modal="true" role="dialog" aria-labelledby="pause-title">
       <div class="modal-card">
         <h2 id="pause-title">PAUSED</h2>
-        <div class="diff-group" role="group" aria-label="CPU difficulty">
+        <div class="diff-group" id="pause-diff-group" role="group" aria-label="CPU difficulty">
           <button type="button" class="diff-btn" data-diff="0" aria-pressed="false">Easy</button>
           <button type="button" class="diff-btn active" data-diff="1" aria-pressed="true">Normal</button>
           <button type="button" class="diff-btn" data-diff="2" aria-pressed="false">Hard</button>
@@ -195,7 +264,7 @@
             <span class="stat-val" id="over-stocks">2</span>
           </div>
         </div>
-        <div class="diff-group" role="group" aria-label="Next match difficulty">
+        <div class="diff-group" id="over-diff-group" role="group" aria-label="Next match difficulty">
           <button type="button" class="diff-btn" data-diff="0" aria-pressed="false">Easy</button>
           <button type="button" class="diff-btn active" data-diff="1" aria-pressed="true">Normal</button>
           <button type="button" class="diff-btn" data-diff="2" aria-pressed="false">Hard</button>
@@ -207,13 +276,13 @@
       </div>
     </section>
 
-    <!-- Loading / Error Banner -->
+    <!-- Loading / Error / Disconnect Banner -->
     <div class="status-banner" id="status-banner" role="status" aria-live="polite">
       Loading Skyforge Wasm engine…
     </div>
 
     <!-- Desktop Keyboard Legend (auto-hidden on touch/coarse or small screens) -->
-    <footer class="kbd-legend" aria-hidden="true">
+    <footer class="kbd-legend" id="kbd-legend" aria-hidden="true">
       <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</span>
       <span><kbd>W</kbd>/<kbd>Space</kbd> Jump ×2</span>
       <span><kbd>S</kbd> Drop/Fast</span>
@@ -259,8 +328,10 @@
     </div>
   </div>
 
+  <script src="vendor/peerjs.min.js"></script>
   <script src="audio.js"></script>
   <script src="render.js"></script>
+  <script src="net.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

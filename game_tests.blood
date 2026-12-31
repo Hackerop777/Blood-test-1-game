@@ -277,3 +277,52 @@ test "seeded_fuzz_1200_ticks_stable" {
     }
     assert rd_i32(s, H_FRAME) == 1200
 }
+
+test "two_player_human_p2_controls_and_attacks" {
+    let b = make_buf()
+    let s = b.slice_mut(0u64, STATE_BYTES)
+    sf_init(mut s, 2u32, 1u32, 808u32)
+    sf_set_pvp(mut s, 1u32)
+    skip_countdown(mut s)
+    assert rd_i32(s, H_PVP) == 1
+
+    // Idle input keeps P2 stationary (AI is disabled)
+    let x0: f32 = rd_f32(s, F2_BASE + F_X)
+    let i: i32 = 0
+    while i < 20 {
+        sf_step_2p(mut s, 0, 0, 0u32, 0, 0, 0u32)
+        i += 1
+    }
+    assert abs_f32(rd_f32(s, F2_BASE + F_X) - x0) < 0.01
+
+    // Human P2 moves left, jumps, and lands a light attack on P1
+    wr_f32(mut s, F1_BASE + F_X, 600.0)
+    wr_f32(mut s, F2_BASE + F_X, 650.0)
+    wr_i32(mut s, F2_BASE + F_FACING, -1)
+    sf_step_2p(mut s, 0, 0, 0u32, -100, 0, BTN_LIGHT)
+    let hit_p1: bool = false
+    i = 0
+    while i < 20 {
+        sf_step_2p(mut s, 0, 0, 0u32, 0, 0, 0u32)
+        if rd_f32(s, F1_BASE + F_DMG) > 0.0 {
+            hit_p1 = true
+            break
+        }
+        i += 1
+    }
+    assert hit_p1
+}
+
+test "two_player_p2_wins_match" {
+    let b = make_buf()
+    let s = b.slice_mut(0u64, STATE_BYTES)
+    sf_init(mut s, 1u32, 1u32, 909u32)
+    sf_set_pvp(mut s, 1u32)
+    skip_countdown(mut s)
+
+    wr_i32(mut s, F1_BASE + F_STOCKS, 1)
+    wr_f32(mut s, F1_BASE + F_X, BLAST_LEFT - 40.0)
+    sf_step_2p(mut s, 0, 0, 0u32, 0, 0, 0u32)
+    assert rd_i32(s, H_MODE) == MODE_OVER
+    assert rd_i32(s, H_WINNER) == 2
+}

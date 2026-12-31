@@ -838,7 +838,15 @@ priv fn update_camera(mut s: [u8]) {
     wr_f32(mut s, H_CAM_ZOOM, cz + (tz - cz) * 0.08)
 }
 
-pub fn step_world(mut s: [u8], p1_mx: i32, p1_my: i32, p1_btn: u32) {
+pub fn step_world_2p(
+    mut s: [u8],
+    p1_mx: i32,
+    p1_my: i32,
+    p1_btn: u32,
+    p2_mx: i32,
+    p2_my: i32,
+    p2_btn: u32,
+) {
     wr_u32(mut s, H_EVENTS, 0u32)
     let mode: i32 = rd_i32(s, H_MODE)
     if mode == MODE_PAUSED {
@@ -888,6 +896,7 @@ pub fn step_world(mut s: [u8], p1_mx: i32, p1_my: i32, p1_btn: u32) {
     }
 
     let diff: i32 = rd_i32(s, H_DIFF)
+    let pvp: bool = rd_i32(s, H_PVP) != 0
     let prev1: u32 = rd_u32(s, H_PREV_P1)
     let prev2: u32 = rd_u32(s, H_PREV_P2)
 
@@ -901,7 +910,15 @@ pub fn step_world(mut s: [u8], p1_mx: i32, p1_my: i32, p1_btn: u32) {
         b1 = ab
     }
 
-    let (m2x, m2y, b2) = ai_decide(mut s, 1, if mode == MODE_TITLE { 1 } else { diff })
+    let m2x: i32 = p2_mx
+    let m2y: i32 = p2_my
+    let b2: u32 = p2_btn
+    if mode == MODE_TITLE || !pvp {
+        let (ax2, ay2, ab2) = ai_decide(mut s, 1, if mode == MODE_TITLE { 1 } else { diff })
+        m2x = ax2
+        m2y = ay2
+        b2 = ab2
+    }
 
     step_fighter(mut s, 0, m1x, m1y, b1, prev1)
     step_fighter(mut s, 1, m2x, m2y, b2, prev2)
@@ -934,4 +951,8 @@ pub fn step_world(mut s: [u8], p1_mx: i32, p1_my: i32, p1_btn: u32) {
 
     wr_u32(mut s, H_PREV_P1, b1)
     wr_u32(mut s, H_PREV_P2, b2)
+}
+
+pub fn step_world(mut s: [u8], p1_mx: i32, p1_my: i32, p1_btn: u32) {
+    step_world_2p(mut s, p1_mx, p1_my, p1_btn, 0, 0, 0u32)
 }

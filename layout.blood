@@ -122,6 +122,7 @@ pub const H_STAGE_L: u64 = 20u64
 pub const H_STAGE_R: u64 = 21u64
 pub const H_STAGE_T: u64 = 22u64
 pub const H_DEBUG: u64 = 23u64
+pub const H_PVP: u64 = 24u64
 
 // Fighter block: 32 words each (P1 = 32, P2 = 64)
 pub const F_STRIDE: u64 = 32u64

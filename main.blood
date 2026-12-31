@@ -36,3 +36,21 @@ pub fn sf_set_difficulty(mut state: [u8], difficulty: u32) {
     let d: i32 = if difficulty > 2u32 { 2 } else { difficulty.to_i32() }
     wr_i32(mut state, H_DIFF, d)
 }
+
+@export("sf_set_pvp")
+pub fn sf_set_pvp(mut state: [u8], pvp: u32) {
+    wr_i32(mut state, H_PVP, if pvp != 0u32 { 1 } else { 0 })
+}
+
+@export("sf_step_2p")
+pub fn sf_step_2p(
+    mut state: [u8],
+    p1_mx: i32,
+    p1_my: i32,
+    p1_btn: u32,
+    p2_mx: i32,
+    p2_my: i32,
+    p2_btn: u32,
+) {
+    step_world_2p(mut state, p1_mx, p1_my, p1_btn, p2_mx, p2_my, p2_btn)
+}

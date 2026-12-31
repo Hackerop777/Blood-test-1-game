@@ -173,9 +173,11 @@
         }
       }
 
+      const labels = (options && options.labels) || (mode === 0 ? ["AI", "AI"] : ["P1", "CPU"]);
+
       // 4. Fighters
-      this.drawFighter(ctx, 0, i32, f32, 32, t, mode);
-      this.drawFighter(ctx, 1, i32, f32, 64, t, mode);
+      this.drawFighter(ctx, 0, i32, f32, 32, t, labels[0]);
+      this.drawFighter(ctx, 1, i32, f32, 64, t, labels[1]);
 
       // 5. Weapon swing arcs from active hitboxes
       this.drawHitboxArc(ctx, 0, i32, f32, 96, 32);
@@ -199,7 +201,7 @@
       ctx.restore();
 
       // 9. Off-screen fighter pointer badges (useful at high knockback)
-      this.drawOffscreenIndicators(ctx, i32, f32, w, h, scale, effCamX, effCamY, availCx, availCy, mode);
+      this.drawOffscreenIndicators(ctx, i32, f32, w, h, scale, effCamX, effCamY, availCx, availCy, labels);
 
       // 10. KO ring-out blast beam & flash
       const koFlash = f32[6];
@@ -492,7 +494,7 @@
       ctx.restore();
     }
 
-    drawFighter(ctx, idx, i32, f32, b, t, mode) {
+    drawFighter(ctx, idx, i32, f32, b, t, tag) {
       const x = f32[b];
       const y = f32[b + 1];
       const vx = f32[b + 2];
@@ -713,12 +715,12 @@
 
       ctx.restore();
 
-      // Overhead subtle player tag (P1 / AI / CPU)
+      // Overhead subtle player tag (P1 / AI / CPU / YOU / P2)
       ctx.save();
       ctx.font = "800 11px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillStyle = isP1 ? "rgba(255, 209, 102, 0.92)" : "rgba(125, 211, 252, 0.92)";
-      ctx.fillText(isP1 ? (mode === 0 ? "AI" : "P1") : "CPU", x, y - 92);
+      ctx.fillText(tag || (isP1 ? "P1" : "CPU"), x, y - 92);
       ctx.restore();
 
       // Active Shield Bubble
@@ -938,7 +940,7 @@
       ctx.restore();
     }
 
-    drawOffscreenIndicators(ctx, i32, f32, w, h, scale, camX, camY, availCx, availCy, mode) {
+    drawOffscreenIndicators(ctx, i32, f32, w, h, scale, camX, camY, availCx, availCy, labels) {
       for (let idx = 0; idx < 2; idx++) {
         const b = idx === 0 ? 32 : 64;
         if (i32[b + 5] === ST_RESPAWN) continue;
@@ -962,7 +964,7 @@
         ctx.fillStyle = "#fff";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(idx === 0 ? (mode === 0 ? "AI" : "P1") : "CPU", ix, iy);
+        ctx.fillText((labels && labels[idx]) || (idx === 0 ? "P1" : "CPU"), ix, iy);
         ctx.restore();
       }
     }
