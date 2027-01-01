@@ -1,20 +1,18 @@
-# Sound Effects Credits & Custom Swap Guide
+# Sound Effects & Meme Audio Map
 
-All 9 bundled sound effects in this folder are free / open-licensed (no login or copyright violations):
+All 9 user-provided meme `.mp3` clips (plus 1 tiny bonus CC0 `boing.mp3`) live in this folder (**784 KB total**, 100% `.mp3` for universal Desktop / Android / iPhone / iPad Safari support):
 
-| File | Used For | Source & License |
-| :--- | :--- | :--- |
-| `void-fall.ogg` | Falling into the bottom void | [Wilhelm Scream](https://commons.wikimedia.org/wiki/File:Wilhelm_Scream.ogg) — CC0 / Public Domain |
-| `victory-0.wav` | **Ignis** Victory Emote | [Win sound effect](https://opengameart.org/content/win-sound-effect) — CC0 |
-| `victory-1.ogg` | **Volt** Victory Emote | [Cowbell](https://commons.wikimedia.org/wiki/File:Cowbell.ogg) — Public Domain |
-| `victory-2.wav` | **Glacia** Victory Emote | [Sad Trombone](https://commons.wikimedia.org/wiki/File:Sad_Trombone.wav) — CC BY 4.0 |
-| `victory-3.ogg` | **Pyrelash** Victory Emote | [Just a random fanfare](https://opengameart.org/content/just-a-random-fanfare) — CC0 |
-| `victory-4.wav` | **Boombox** Victory Emote | [Get Equipped (8-bit drum loop)](https://opengameart.org/content/get-equipped-8-bit-drum-loop) — CC0 |
-| `victory-5.mp3` | **Cragfist** Victory Emote | [Boings](https://opengameart.org/content/boings) — CC0 |
-| `super-1.mp3` | **Ignis / Pyrelash / Cragfist** Super | [Silly Sound Effects (`uah.mp3`)](https://opengameart.org/content/silly-sound-effects) — CC0 |
-| `super-2.mp3` | **Volt / Glacia / Boombox** Super | [Silly Sound Effects (`booleh.mp3`)](https://opengameart.org/content/silly-sound-effects) — CC0 |
+| File | Duration | Used For | Source |
+| :--- | :---: | :--- | :--- |
+| `gopgopgop.mp3` | `5.09s` | **IGNIS** Victory Emote (`victory-0`) | User-provided (`meme_songs-dqmp8z.zip`) |
+| `dexter-meme.mp3` | `10.71s` | **VOLT** Victory Emote (`victory-1`, fades at `9.0s`) | User-provided (`meme_songs-dqmp8z.zip`) |
+| `romanceeeeeeeeeeeeee.mp3` | `5.88s` | **GLACIA** Victory Emote (`victory-2`) | User-provided (`meme_songs-dqmp8z.zip`) |
+| `fahhhhhhhhhhhhhh.mp3` | `1.99s` | **PYRELASH** Victory Emote (`victory-3`) | User-provided (`meme_songs-dqmp8z.zip`) |
+| `huss-huss-huss-phonk.mp3` | `17.93s` | **BOOMBOX** Victory Emote (`victory-4`, fades at `10.5s`) | User-provided (`meme_songs-dqmp8z.zip`) |
+| `faaah.mp3` | `1.99s` | **CRAGFIST** Victory Emote (`victory-5`) + **Side/Top K.O.** burst | User-provided (`meme_songs-dqmp8z.zip`) |
+| `nuagghhhh-scream_H3TDo14.mp3` | `3.60s` | **Bottom-Void Fall Shout** (`EV_VOID_FALL`, fades at `3.0s`) | User-provided (`meme_songs-dqmp8z.zip`) |
+| `vine-boom.mp3` | `1.33s` | **Super Cast** (`IGNIS`/`PYRELASH`/`CRAGFIST`) + **Super Hit** (deep `0.88×`) + **Guard Break** (`1.12×`) | User-provided (`meme_songs-dqmp8z.zip`) |
+| `anime-ahh.mp3` | `0.89s` | **Super Cast** (`VOLT`/`GLACIA`/`BOOMBOX`) | User-provided (`meme_songs-dqmp8z.zip`) |
+| `boing.mp3` | `~0.5s` | Bonus **Shield Break** cartoon boing | [OpenGameArt Boings (`bung_01.mp3`)](https://opengameart.org/content/boings) — CC0 |
 
-## Swapping in your own 9 meme `.mp3` clips
-If you want to replace any clip with your own `.mp3` (for example directly via GitHub → `web/sounds` → **Add file → Upload files**):
-- Drop your `.mp3` files into this folder (`victory-0.mp3` .. `victory-5.mp3`, `void-fall.mp3`, `super-1.mp3`, `super-2.mp3`) and update the matching entry in `SOUND_SOURCES` inside `web/audio.js` (or overwrite the matching bundled filename directly).
-- If any file fails to decode (for example `.ogg` on older iOS Safari), the audio engine automatically falls back to built-in Web Audio meme synths!
+> **Note:** Built-in Web Audio synth fallbacks also trigger automatically if any clip fails to decode.

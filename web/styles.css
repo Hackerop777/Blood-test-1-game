@@ -681,6 +681,7 @@ body.mode-title #btn-pause {
 }
 
 body.mode-title .kbd-legend,
+body.mode-over .kbd-legend,
 body.touch-on .kbd-legend {
   display: none;
 }

@@ -46,7 +46,7 @@
     </td>
     <td align="center" width="50%">
       <img src="./assets/screenshots/mobile-ko.png" alt="Portrait mobile KO banner and respawn halo" height="440" />
-      <br /><sub><b>Ring-Out K.O. &amp; Void Scream (<code>390×844</code>)</b><br />Bottom-void falls trigger the iconic Wilhelm Scream!</sub>
+      <br /><sub><b>Ring-Out K.O. &amp; Void Scream (<code>390×844</code>)</b><br />Bottom-void falls trigger <code>nuagghhhh-scream_H3TDo14.mp3</code>!</sub>
     </td>
   </tr>
 </table>
@@ -55,21 +55,23 @@
 
 ## ⚔️ 6 Playable Fighters, Supers &amp; Victory Emotes
 
-| Fighter | Weapon | Superpower (100%) | Unique Victory Emote | Bundled Victory Sound |
+| Fighter | Weapon | Superpower (100%) | Unique Victory Emote | Victory Meme Song |
 | :--- | :--- | :--- | :--- | :--- |
-| 🔥 **IGNIS** | Solar Greatsword | **Solar Meteor** (arcing fireball) | Flame sword bounce &amp; 🔥 burst | `victory-0.wav` (CC0 Win Sting) |
-| ⚡ **VOLT** | Thunder Spear | **Tempest Bolt** (fast lightning lance) | Sky-spear leap &amp; ⚡ sparks | `victory-1.ogg` (PD Cowbell) |
-| ❄️ **GLACIA** | Ice Sword | **Glacier Shard** (chills/slows enemy!) | Crown twirl &amp; ❄ snowfall | `victory-2.wav` (CC BY 4.0 Sad Trombone) |
-| ⛓️ **PYRELASH** | Flaming Chains | **Inferno Lash** (wide chain wave + long reach) | Twin chain windmill spin | `victory-3.ogg` (CC0 Fanfare) |
-| 📻 **BOOMBOX** | High-Sound Radio Box | **Sonic Drop** (expanding bass ring!) | Speaker dance &amp; ♪ ♫ notes | `victory-4.wav` (CC0 Retro Drum Loop) |
-| 🪨 **CRAGFIST** | Stone Brawling Gloves | **Boulder Slam** (giant rolling magma rock) | Heavy chest-pound flex 💪 | `victory-5.mp3` (CC0 Cartoon Boing) |
+| 🔥 **IGNIS** | Solar Greatsword | **Solar Meteor** (arcing fireball) | Flame sword bounce &amp; 🔥 burst | `gopgopgop.mp3` (`5.09s`) |
+| ⚡ **VOLT** | Thunder Spear | **Tempest Bolt** (fast lightning lance) | Sky-spear leap &amp; ⚡ sparks | `dexter-meme.mp3` (`10.71s`, fade `9.0s`) |
+| ❄️ **GLACIA** | Ice Sword | **Glacier Shard** (chills/slows enemy!) | Crown twirl &amp; ❄ snowfall | `romanceeeeeeeeeeeeee.mp3` (`5.88s`) |
+| ⛓️ **PYRELASH** | Flaming Chains | **Inferno Lash** (wide chain wave + long reach) | Twin chain windmill spin | `fahhhhhhhhhhhhhh.mp3` (`1.99s`) |
+| 📻 **BOOMBOX** | High-Sound Radio Box | **Sonic Drop** (expanding bass ring!) | Speaker dance &amp; ♪ ♫ notes | `huss-huss-huss-phonk.mp3` (`17.93s`, fade `10.5s`) |
+| 🪨 **CRAGFIST** | Stone Brawling Gloves | **Boulder Slam** (giant rolling magma rock) | Heavy chest-pound flex 💪 | `faaah.mp3` (`1.99s`) |
 
-### Extra 3 Meme Sound Slots (9 total!)
-- **Falling into Bottom Void (`EV_VOID_FALL`):** `void-fall.ogg` (*Wilhelm Scream* — CC0 / Public Domain)
-- **Super Cast — Fire/Heavy (`IGNIS`, `PYRELASH`, `CRAGFIST`):** `super-1.mp3` (*Silly `uah.mp3`* — CC0)
-- **Super Cast — Storm/Ice/Sonic (`VOLT`, `GLACIA`, `BOOMBOX`):** `super-2.mp3` (*Silly `booleh.mp3`* — CC0)
+### In-Match Meme Sound Triggers (All 9 MP3s + Bonus `boing.mp3`!)
+- **Bottom-Void Fall Shout (`EV_VOID_FALL`):** `nuagghhhh-scream_H3TDo14.mp3` (`3.60s`, fade `3.0s`)
+- **Side / Top Ring-Out K.O. (`EV_KO`):** `faaah.mp3` (`1.99s`)
+- **Super Cast (Fire / Heavy) + Super Hit + Guard Break:** `vine-boom.mp3` (`1.33s` — pitched `0.88×` on hit, `1.12×` on break!)
+- **Super Cast (Storm / Ice / Sonic):** `anime-ahh.mp3` (`0.89s`)
+- **Bonus Shield Break Bounce:** `boing.mp3` (CC0 OpenGameArt `bung_01.mp3`)
 
-> Want to swap in your own 9 `.mp3` meme clips? Just drop them into [`web/sounds/`](./web/sounds/CREDITS.md) via GitHub's web uploader (**Add file → Upload files**) and update `SOUND_SOURCES` in `web/audio.js`! Built-in Web Audio meme synth fallbacks also play automatically if any browser (e.g. older iOS Safari) can't decode `.ogg`.
+> All audio is **100% `.mp3` (`784 KB` total)** for fast mobile loading and universal Desktop / Android / iPhone / iPad Safari compatibility, with smooth gain fade-outs, anti-stacking cooldowns, and built-in Web Audio synth fallbacks. See [`web/sounds/CREDITS.md`](./web/sounds/CREDITS.md).
 
 <img src="./assets/divider.svg" alt="" width="100%" />
 
@@ -120,7 +122,7 @@ blood build skyforge --release --emit cdylib \
 python3 -m http.server 8765 --directory web
 ```
 
-See [`web/sounds/CREDITS.md`](./web/sounds/CREDITS.md) for full audio license attributions (CC0 / Public Domain / CC BY 4.0 `Sad Trombone`).
+See [`web/sounds/CREDITS.md`](./web/sounds/CREDITS.md) for the full sound map and bonus CC0 `boing.mp3` attribution.
 
 <div align="center">
   <img src="./assets/banner.svg" alt="" width="240" />
