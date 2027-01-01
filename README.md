@@ -4,9 +4,9 @@
 
 <p>
   <img src="https://img.shields.io/badge/Language-Blood%200.0.28-ff6b2b?style=for-the-badge" alt="Language: Blood 0.0.28" />
-  <img src="https://img.shields.io/badge/Target-WebAssembly%2064KB-654ff0?style=for-the-badge&logo=webassembly&logoColor=white" alt="WebAssembly 64KB" />
-  <img src="https://img.shields.io/badge/Mode-4P%202v2%20Teams-22d3ee?style=for-the-badge" alt="4P 2v2 Teams" />
-  <img src="https://img.shields.io/badge/Roster-6%20Fighters-a855f7?style=for-the-badge" alt="6 Fighters" />
+  <img src="https://img.shields.io/badge/Target-WebAssembly%2076KB-654ff0?style=for-the-badge&logo=webassembly&logoColor=white" alt="WebAssembly 76KB" />
+  <img src="https://img.shields.io/badge/Mode-5v5%20%26%2010P%20FFA-22d3ee?style=for-the-badge" alt="5v5 and 10P FFA" />
+  <img src="https://img.shields.io/badge/Roster-6%20Heroes%20x%204%20Skins-a855f7?style=for-the-badge" alt="6 Heroes x 4 Skins" />
   <img src="https://img.shields.io/badge/Tests-6%2F6%20Passing-4ade80?style=for-the-badge" alt="6/6 Blood Tests Passing" />
   <img src="https://img.shields.io/badge/Deploy-Vercel%20Ready-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Vercel Ready" />
 </p>
@@ -15,11 +15,11 @@
 
 <br />
 
-<img src="./assets/stats-bar.svg" alt="Verified v2 Metrics: 64 KB Wasm, 6 Heroes, 2v2/4P Room Codes, 6/6 Blood Tests, 8,192 B State, 9 CC0 Sounds" width="100%" />
+<img src="./assets/stats-bar.svg" alt="Verified Metrics" width="100%" />
 
 <p>
-  <strong>Skyforge Clash v2 — a 2D Brawlhalla-inspired platform fighter written entirely in <a href="https://github.com/anomalyco/blood">Blood</a> and compiled to a zero-dependency 64 KB WebAssembly module.</strong><br />
-  Play <strong>1v1 CPU</strong>, <strong>4-Player 2v2 Teams (Sky Citadel big map)</strong>, <strong>Online Room Codes</strong> (serverless WebRTC P2P on Vercel), or <strong>Local 2-Player</strong> with <strong>6 unique fighters, victory emotes, 9 bundled CC0/free meme-style sounds, and unsaved ephemeral names</strong>.
+  <strong>Skyforge Clash v3 — a 2D Brawlhalla-inspired platform fighter written entirely in <a href="https://github.com/anomalyco/blood">Blood</a> and compiled to a zero-import 76 KB WebAssembly module (<code>4.92 µs</code> per 10-player tick!).</strong><br />
+  Play <strong>1v1 · 2v2 · 3v3 · 4v4 · 5v5 Teams</strong>, <strong>3–10P Solo Free-for-All</strong> (1–2 humans + AI bots = 3+ OK!), <strong>Online Room Codes</strong> (single-PC WebRTC with <strong>~289–319 B</strong> compact binary snapshots), or <strong>Local 2P</strong> with <strong>6 unique heroes × 4 alternate skins, 3 arenas (up to 1,920 px Titan Colosseum), victory emotes, 9 meme MP3s, and unsaved ephemeral names</strong>.
 </p>
 
 </div>
@@ -75,12 +75,14 @@
 
 <img src="./assets/divider.svg" alt="" width="100%" />
 
-## 🌐 4-Player 2v2 Teams &amp; Ephemeral Names
+## 🌐 1v1–5v5 Teams, 3–10P Solo FFA &amp; Zero-Storage Names
 
-- **Two Arenas:** **Sunstone Spire** (`1v1`, `800 px` deck + `3` soft platforms) and the larger **Sky Citadel** (`2v2` 4-player, **`1,440 px` wide deck + `5` soft platforms**).
-- **Friendly Fire OFF:** Teammates on **Team Solar** (slots `0`, `2`) and **Team Storm** (slots `1`, `3`) never damage each other; a team wins only when **both** enemies lose all 3 stocks!
-- **4-Slot WebRTC Rooms (Zero Backend):** Create a `1v1` or `2v2 (4P Big Map)` room, share the **6-character code** or `?room=CODE` link, and click **`START MATCH (FILL BOTS)`** anytime to fill open slots with AI bots.
-- **Zero Storage Names:** Enter any custom name (`max 14 chars`). It lives strictly in RAM and over the live WebRTC handshake — **no `localStorage`, no cookies, no database**. Reload or close the tab and everything vanishes instantly.
+- **Three Arenas:** **Sunstone Spire** (`2P`, `800 px` + `3` plats), **Sky Citadel** (`3–4P`, `1,440 px` + `5` plats), and **Titan Colosseum** (`5–10P`, **`1,920 px` + `7` soft platforms in 3 tiers**).
+- **Team Modes (`1v1`..`5v5`, Friendly Fire OFF):** **Team Solar** (`even` slots) vs **Team Storm** (`odd` slots). Melee swings use a **10-bit cleave mask**, per-fighter hitstop keeps 10P clashes smooth, and matches end only when an entire team loses all stocks.
+- **Solo Free-for-All (`3–10P`):** Everyone damages everyone with 5s KO-credit decay, 2-pass mutual-KO tiebreaks, **top-3 podium**, and **1–2 humans + AI bots = 3+ allowed**.
+- **Alternate Skins:** Each of the 6 heroes has **4 distinct color palettes**, automatically assigned whenever duplicate fighters appear in the same match.
+- **Zero-Backend Binary WebRTC:** Single `RTCPeerConnection` per guest with a direct negotiated unreliable/unordered `RTCDataChannel` (`id: 1`) carrying Blood-packed binary snapshots (**`~289–319 B`** typical 10P vs `6,656 B` in v2!) + reliable control channel for critical one-shot meme/KO events + 2-snapshot client interpolation.
+- **Zero Storage Names:** Names live strictly in RAM and over the live WebRTC handshake — reload or close the tab and everything vanishes.
 
 <img src="./assets/divider.svg" alt="" width="100%" />
 

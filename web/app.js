@@ -1,13 +1,24 @@
-// Skyforge Clash v2 — Thin JS host (Blood Wasm 4P/6-Char + PeerJS Room Codes + Hybrid Meme Audio + Ephemeral Names)
+// Skyforge Clash v3 — Thin JS Host
+// Pure Blood Wasm v3 (1v1..5v5 Teams & 3-10P Solo FFA + Titan Colosseum + Binary Wire Codec)
+// Single-PeerConnection WebRTC, 2-Snap Interpolation, Dirty-Checked HUD, Cached Touch Rects,
+// Alt Skins for Duplicates, Fullscreen + Landscape Prompt, Ephemeral RAM-Only Names.
 (function () {
   "use strict";
 
   const BTN_JUMP = 1, BTN_LIGHT = 2, BTN_HEAVY = 4, BTN_DEFEND = 8, BTN_SUPER = 16, BTN_DOWN = 32;
   const MODE_TITLE = 0, MODE_PLAY = 1, MODE_PAUSED = 2, MODE_OVER = 3;
-  const F_BASE = 32, F_STRIDE = 40;
+  const MAP_DUEL = 0, MAP_CITADEL = 1, MAP_COLOSSEUM = 2;
+  const RULESET_TEAM = 0, RULESET_FFA = 1;
+  const MAX_FIGHTERS = 10;
+  const PROJ_COUNT = 32;
+
+  const F_BASE = 72, F_STRIDE = 44;
+  const PROJ_BASE = 592, PROJ_STRIDE = 8;
   const DIFF_LABELS = ["EASY", "NORMAL", "HARD"];
   const CHAR_NAMES = ["IGNIS", "VOLT", "GLACIA", "PYRELASH", "BOOMBOX", "CRAGFIST"];
   const STEP_DT = 1 / 60;
+  const INTERP_DELAY_MS = 55;
+  const MAX_EXTRAP_MS = 50;
 
   // DOM refs
   const canvas = document.getElementById("game-canvas");
@@ -17,6 +28,7 @@
   const overlayPause = document.getElementById("overlay-pause");
   const overlayOver = document.getElementById("overlay-over");
   const overCard = document.getElementById("over-card");
+  const overPodium = document.getElementById("over-podium");
 
   const hudDiffEl = document.getElementById("hud-diff");
   const hudPingEl = document.getElementById("hud-ping");
@@ -27,16 +39,30 @@
   const overTimeEl = document.getElementById("over-time");
   const pauseDiffGroup = document.getElementById("pause-diff-group");
 
+  const teamSum0 = document.getElementById("team-sum-0");
+  const teamSum1 = document.getElementById("team-sum-1");
+  const teamStocks0 = document.getElementById("team-stocks-0");
+  const teamStocks1 = document.getElementById("team-stocks-1");
+  const teamAlive0 = document.getElementById("team-alive-0");
+  const teamAlive1 = document.getElementById("team-alive-1");
+  const ffaAlivePill = document.getElementById("ffa-alive-pill");
+  const ffaAliveVal = document.getElementById("ffa-alive-val");
+
   const inputPlayerName = document.getElementById("input-player-name");
   const charCards = Array.from(document.querySelectorAll(".char-card"));
   const modeTabs = Array.from(document.querySelectorAll(".mode-tab"));
   const paneCpu = document.getElementById("pane-cpu");
   const paneOnline = document.getElementById("pane-online");
   const paneLocal = document.getElementById("pane-local");
+  const teamSizeGroup = document.getElementById("team-size-group");
+  const ffaSizeGroup = document.getElementById("ffa-size-group");
+  const teamSizeBtns = Array.from(document.querySelectorAll("#team-size-group .pill-btn"));
+  const ffaSizeBtns = Array.from(document.querySelectorAll("#ffa-size-group .pill-btn"));
+  const onlinePresetBtns = Array.from(document.querySelectorAll("#room-size-group .pill-btn"));
+
   const btnPlay = document.getElementById("btn-play");
   const btnPlayLabel = document.getElementById("btn-play-label");
   const btnPlayLocal = document.getElementById("btn-play-local");
-  const sizeBtns = Array.from(document.querySelectorAll("#room-size-group .diff-btn"));
   const btnCreateRoom = document.getElementById("btn-create-room");
   const formJoinRoom = document.getElementById("form-join-room");
   const inputRoomCode = document.getElementById("input-room-code");
@@ -102,6 +128,7 @@
   function applyTouchUI() {
     document.body.classList.toggle("touch-on", touchEnabled);
     btnTouchToggle.setAttribute("aria-pressed", String(touchEnabled));
+    renderer.setMobile(touchEnabled);
   }
   applyTouchUI();
 
@@ -112,129 +139,295 @@
   let allowPortrait = false;
   let autoPausedForRotate = false;
 
-  // Ephemeral in-memory player state (NEVER saved to localStorage/cookies/DB!)
+  // Ephemeral in-memory state (zero localStorage / cookies / DB!)
   let myChar = 0;
-  let roomMaxPlayers = 2;
+  let offlineTeamCount = 2;
+  let offlineFfaCount = 6;
+  let onlinePreset = { ruleset: "team", maxPlayers: 2 };
   let difficulty = 1;
-  let playKind = "cpu"; // "cpu" | "team_cpu" | "local" | "online"
+  let playKind = "cpu"; // "cpu" | "team_cpu" | "ffa_cpu" | "local" | "online"
   let selectedTab = "cpu";
   let lastMode = -1;
   let lastHudFrame = -1;
   let statusTimeout = null;
-  let activeLabels = ["AI", "AI", "", ""];
+  let activeLabels = Array.from({ length: MAX_FIGHTERS }, () => "");
   let activeCount = 2;
+  let activeRuleset = RULESET_TEAM;
+  let slotSkins = new Uint8Array(MAX_FIGHTERS);
+
+  // Cached dirty-check state for zero-thrash HUD updates
+  const hudCache = {
+    timer: "",
+    superPct: -1,
+    superReady: false,
+    ts0: -1, ts1: -1, ta0: "", ta1: "",
+    ffaAlive: "",
+    slots: Array.from({ length: 4 }, () => ({
+      show: null, name: "", dmg: -1, dmgCol: "", sup: -1, supReady: false, sh: -1, st: -1,
+    })),
+  };
 
   function myName() {
     return window.SkyforgeNet.sanitizeName(inputPlayerName.value, CHAR_NAMES[myChar]);
   }
+  function mapForCount(count) {
+    if (count <= 2) return MAP_DUEL;
+    if (count <= 4) return MAP_CITADEL;
+    return MAP_COLOSSEUM;
+  }
 
-  // Wasm state
-  let wasm = null, statePtr = 0, stateSize = 0, lastBuf = null;
-  let i32 = null, f32 = null, u8 = null;
+  // Wasm state & DISJOINT snapshot packet buffer
+  let wasm = null, statePtr = 0, stateSize = 0, pktPtr = 0, snapMaxBytes = 0, lastBuf = null;
+  let i32 = null, f32 = null, u8 = null, pktView = null;
 
-  // Input state
+  // Guest 2-snapshot interpolation ring (smooth 60 FPS visuals from 20-30 Hz updates!)
+  const interp = {
+    hasPrev: false,
+    hasCurr: false,
+    prevMs: 0,
+    currMs: 0,
+    prevFX: new Float32Array(MAX_FIGHTERS),
+    prevFY: new Float32Array(MAX_FIGHTERS),
+    currFX: new Float32Array(MAX_FIGHTERS),
+    currFY: new Float32Array(MAX_FIGHTERS),
+    outF: Array.from({ length: MAX_FIGHTERS }, () => ({ x: 0, y: 0 })),
+    prevPX: new Float32Array(PROJ_COUNT),
+    prevPY: new Float32Array(PROJ_COUNT),
+    currPX: new Float32Array(PROJ_COUNT),
+    currPY: new Float32Array(PROJ_COUNT),
+    prevPK: new Uint8Array(PROJ_COUNT),
+    currPK: new Uint8Array(PROJ_COUNT),
+    outP: Array.from({ length: PROJ_COUNT }, () => ({ x: 0, y: 0 })),
+    prevCam: { x: 640, y: 400, zoom: 1 },
+    currCam: { x: 640, y: 400, zoom: 1 },
+    outCam: { x: 640, y: 400, zoom: 1 },
+  };
+  function resetInterp() { interp.hasPrev = false; interp.hasCurr = false; }
+  function pushInterpSnapshot(nowMs) {
+    if (interp.hasCurr) {
+      interp.prevMs = interp.currMs;
+      interp.prevFX.set(interp.currFX);
+      interp.prevFY.set(interp.currFY);
+      interp.prevPX.set(interp.currPX);
+      interp.prevPY.set(interp.currPY);
+      interp.prevPK.set(interp.currPK);
+      interp.prevCam.x = interp.currCam.x;
+      interp.prevCam.y = interp.currCam.y;
+      interp.prevCam.zoom = interp.currCam.zoom;
+      interp.hasPrev = true;
+    }
+    interp.currMs = nowMs;
+    for (let k = 0; k < MAX_FIGHTERS; k++) {
+      const fb = F_BASE + k * F_STRIDE;
+      interp.currFX[k] = f32[fb];
+      interp.currFY[k] = f32[fb + 1];
+    }
+    for (let i = 0; i < PROJ_COUNT; i++) {
+      const pb = PROJ_BASE + i * PROJ_STRIDE;
+      interp.currPK[i] = i32[pb];
+      interp.currPX[i] = f32[pb + 2];
+      interp.currPY[i] = f32[pb + 3];
+    }
+    interp.currCam.x = f32[15];
+    interp.currCam.y = f32[16];
+    interp.currCam.zoom = f32[17] || 1;
+    interp.hasCurr = true;
+  }
+  function computeInterp(nowMs) {
+    if (!interp.hasCurr) return null;
+    if (!interp.hasPrev) {
+      for (let k = 0; k < MAX_FIGHTERS; k++) { interp.outF[k].x = interp.currFX[k]; interp.outF[k].y = interp.currFY[k]; }
+      for (let i = 0; i < PROJ_COUNT; i++) { interp.outP[i].x = interp.currPX[i]; interp.outP[i].y = interp.currPY[i]; }
+      interp.outCam.x = interp.currCam.x; interp.outCam.y = interp.currCam.y; interp.outCam.zoom = interp.currCam.zoom;
+      return interp;
+    }
+    const span = Math.max(16, interp.currMs - interp.prevMs);
+    const renderT = nowMs - INTERP_DELAY_MS;
+    const rawAlpha = (renderT - interp.prevMs) / span;
+    const maxAlpha = 1 + (MAX_EXTRAP_MS / span);
+    const a = Math.max(0, Math.min(maxAlpha, rawAlpha));
+    for (let k = 0; k < MAX_FIGHTERS; k++) {
+      const dx = interp.currFX[k] - interp.prevFX[k];
+      const dy = interp.currFY[k] - interp.prevFY[k];
+      // Snap instantly on respawns / large teleports instead of streaking across the map!
+      if (Math.abs(dx) > 220 || Math.abs(dy) > 220) {
+        interp.outF[k].x = interp.currFX[k]; interp.outF[k].y = interp.currFY[k];
+      } else {
+        interp.outF[k].x = interp.prevFX[k] + dx * a;
+        interp.outF[k].y = interp.prevFY[k] + dy * a;
+      }
+    }
+    for (let i = 0; i < PROJ_COUNT; i++) {
+      if (interp.prevPK[i] !== interp.currPK[i] || Math.abs(interp.currPX[i] - interp.prevPX[i]) > 200) {
+        interp.outP[i].x = interp.currPX[i]; interp.outP[i].y = interp.currPY[i];
+      } else {
+        interp.outP[i].x = interp.prevPX[i] + (interp.currPX[i] - interp.prevPX[i]) * a;
+        interp.outP[i].y = interp.prevPY[i] + (interp.currPY[i] - interp.prevPY[i]) * a;
+      }
+    }
+    interp.outCam.x = interp.prevCam.x + (interp.currCam.x - interp.prevCam.x) * a;
+    interp.outCam.y = interp.prevCam.y + (interp.currCam.y - interp.prevCam.y) * a;
+    interp.outCam.zoom = interp.prevCam.zoom + (interp.currCam.zoom - interp.prevCam.zoom) * a;
+    return interp;
+  }
+
+  // Input state (reused static objects = 0 GC/frame)
   const keys = new Set();
-  let activeTouchBtns = new Map(); // touch.identifier -> { bit, btn }
+  let activeTouchBtns = new Map();
   let touchMoveX = 0, touchMoveY = 0, joyTouchId = null;
   let mouseJoyActive = false, mouseBtnBit = 0;
+  const _inP1 = { mx: 0, my: 0, btn: 0 };
+  const _inP2 = { mx: 0, my: 0, btn: 0 };
+  let _joyRect = null, _joyBaseRect = null;
+  const _btnRects = touchActionBtns.map((btn) => ({ btn, bit: Number(btn.dataset.btn), rect: null }));
 
-  function renderLobbyRoster(players, maxP) {
+  function cacheTouchRects() {
+    _joyRect = joyZone.getBoundingClientRect();
+    _joyBaseRect = joyBase.getBoundingClientRect();
+    for (let i = 0; i < _btnRects.length; i++) {
+      _btnRects[i].rect = _btnRects[i].btn.getBoundingClientRect();
+    }
+  }
+
+  function renderLobbyRoster(players, maxP, ruleset) {
     lobbyRoster.innerHTML = "";
+    const isFfa = ruleset === "ffa";
+    const ffaCols = window.SkyforgeFFAColors || [];
     for (let slot = 0; slot < maxP; slot++) {
       const p = players.find((x) => x.slot === slot);
-      const team = slot % 2 === 0 ? 0 : 1;
+      const team = isFfa ? slot : (slot % 2 === 0 ? 0 : 1);
       const div = document.createElement("div");
-      div.className = `roster-slot t${team}`;
-      const tLabel = team === 0 ? "SOLAR" : "STORM";
-      if (p) {
-        div.innerHTML = `${p.name}<small>${tLabel} • ${CHAR_NAMES[p.charId] || "IGNIS"}</small>`;
-      } else {
-        div.innerHTML = `Open Slot<small>${tLabel} • AI Bot if started</small>`;
-      }
+      div.className = `roster-slot ${isFfa ? "" : (team === 0 ? "t0" : "t1")}`;
+
+      const dot = document.createElement("span");
+      dot.className = "roster-dot";
+      dot.style.background = isFfa ? (ffaCols[slot % ffaCols.length] || "#ffd166") : (team === 0 ? "#ff6b2b" : "#22d3ee");
+
+      const info = document.createElement("div");
+      info.className = "roster-info";
+      const mainLine = document.createElement("div");
+      mainLine.textContent = p ? p.name : `Open Slot P${slot + 1}`;
+      const sub = document.createElement("small");
+      const roleLbl = isFfa ? `FFA • P${slot + 1}` : (team === 0 ? "SOLAR" : "STORM");
+      sub.textContent = p ? `${roleLbl} • ${CHAR_NAMES[p.charId] || "IGNIS"}` : `${roleLbl} • AI Bot if started`;
+      info.appendChild(mainLine);
+      info.appendChild(sub);
+
+      div.appendChild(dot);
+      div.appendChild(info);
       lobbyRoster.appendChild(div);
     }
   }
 
   function launchOnlineMatch() {
     if (!net.isHost()) return;
-    const is4p = net.maxPlayers === 4;
+    if (touchEnabled) enterFullscreenAndLandscape();
+    const isFfa = net.ruleset === "ffa";
     const players = net.getRoomPlayers({ name: myName(), charId: myChar });
+    // In FFA: 1-2 humans + AI bots = 3+ is OK! Fill up to max(3, players.length) or room cap
+    const count = isFfa ? Math.max(3, net.maxPlayers) : net.maxPlayers;
+    const mapId = mapForCount(count);
+    const rulesetNum = isFfa ? RULESET_FFA : RULESET_TEAM;
     const slots = [];
-    for (let s = 0; s < (is4p ? 4 : 2); s++) {
+    for (let s = 0; s < count; s++) {
       const human = players.find((p) => p.slot === s);
-      const team = s % 2 === 0 ? 0 : 1;
-      const fallbackChar = [0, 1, 2, 4][s];
+      const team = isFfa ? s : (s % 2 === 0 ? 0 : 1);
+      const fallbackChar = s % CHAR_NAMES.length;
       slots.push({
         slot: s,
         team,
         charId: human ? human.charId : fallbackChar,
         isAi: !human,
         name: human ? human.name : `BOT ${CHAR_NAMES[fallbackChar]}`,
+        colorIdx: 0,
       });
     }
+    window.SkyforgeNet.assignSkins(slots);
     playKind = "online";
-    activeCount = slots.length;
-    activeLabels = slots.map((x) => x.name);
+    activeCount = count;
+    activeRuleset = rulesetNum;
+    activeLabels = Array.from({ length: MAX_FIGHTERS }, (_, i) => (slots[i] ? slots[i].name : ""));
+    slotSkins = new Uint8Array(MAX_FIGHTERS);
+    for (const s of slots) slotSkins[s.slot] = s.colorIdx;
     overlayLobby.hidden = true;
-    startConfiguredMatch(MODE_PLAY, is4p ? 1 : 0, slots);
-    net.broadcastMatchStart({ mapId: is4p ? 1 : 0, activeCount, labels: activeLabels, slots });
-    net.queueSnapshot(wasm.memory.buffer, statePtr, 0, i32[23], true);
+    startConfiguredMatch(MODE_PLAY, mapId, rulesetNum, slots);
+    net.broadcastMatchStart({ mapId, ruleset: net.ruleset, activeCount, labels: activeLabels, slots });
+    pushHostSnapshot(true, 0);
   }
 
-  // ---- PeerJS 4-Player Networking ----
+  // ---- PeerJS v3 Single-PeerConnection Networking ----
   const net = new window.SkyforgeNet({
     onStatus(text, kind) {
       lobbyStatusText.textContent = text;
       lobbySpinner.hidden = kind === "connected";
     },
-    onRoomReady(code, maxP) {
+    onRoomReady(code, maxP, ruleset) {
       roomCodeBox.hidden = false;
       lobbyRoomCode.textContent = code;
-      lobbyTitle.textContent = maxP === 4 ? "2v2 CITADEL LOBBY" : "1v1 DUEL LOBBY";
+      lobbyTitle.textContent = ruleset === "ffa" ? `SOLO FFA (${maxP}P)` : `${maxP / 2}v${maxP / 2} ROOM`;
       lobbyRoleBadge.textContent = `HOST • ${CHAR_NAMES[myChar]}`;
+      // Allow starting FFA with 1-2 humans + AI bots (=3+) immediately!
       btnHostStart.hidden = false;
       lobbyErr.hidden = true;
-      renderLobbyRoster(net.getRoomPlayers({ name: myName(), charId: myChar }), maxP);
+      renderLobbyRoster(net.getRoomPlayers({ name: myName(), charId: myChar }), maxP, ruleset);
     },
-    onRosterChange(count, maxP) {
-      renderLobbyRoster(net.getRoomPlayers({ name: myName(), charId: myChar }), maxP);
-      btnHostStart.hidden = !net.isHost() || count < 2;
+    onRosterChange(count, maxP, ruleset) {
+      renderLobbyRoster(net.getRoomPlayers({ name: myName(), charId: myChar }), maxP, ruleset);
+      btnHostStart.hidden = !net.isHost();
       lobbyStatusText.textContent = count >= maxP ? "Room full! Starting…" : `Waiting for players (${count}/${maxP})…`;
     },
     onRoomFull() {
-      if (net.isHost()) setTimeout(launchOnlineMatch, 350);
+      if (net.isHost()) launchOnlineMatch();
     },
-    onJoined(slot, maxP, code) {
-      lobbyRoleBadge.textContent = `P${slot + 1} • ${slot % 2 === 0 ? "SOLAR" : "STORM"}`;
+    onJoined(slot, team, maxP, ruleset, code) {
+      lobbyRoleBadge.textContent = ruleset === "ffa" ? `P${slot + 1} • FFA` : `P${slot + 1} • ${team === 0 ? "SOLAR" : "STORM"}`;
       lobbyTitle.textContent = `ROOM ${code}`;
       btnHostStart.hidden = true;
     },
     onLobbyUpdate(msg) {
-      renderLobbyRoster(msg.players || [], msg.maxPlayers || 2);
+      renderLobbyRoster(msg.players || [], msg.maxPlayers || 2, msg.ruleset || "team");
     },
     onMatchStart(msg) {
       playKind = "online";
       activeCount = msg.activeCount || 2;
-      activeLabels = msg.labels || ["P1", "P2", "P3", "P4"];
+      activeRuleset = msg.ruleset === "ffa" ? RULESET_FFA : RULESET_TEAM;
+      activeLabels = msg.labels || Array.from({ length: MAX_FIGHTERS }, (_, i) => `P${i + 1}`);
       overlayLobby.hidden = true;
+      resetInterp();
       audio.stopVictory();
       updateLegend();
       syncViews();
       updateOverlays(MODE_PLAY);
       showToast(`Connected as ${activeLabels[net.mySlot] || "Player"}!`, 2000);
     },
-    onSnapshot(rawBuf, evBits, winChar) {
-      if (!wasm || !u8) return;
+    onBinarySnapshot(rawBytes) {
+      if (!wasm || !pktView || !rawBytes || rawBytes.byteLength === 0) return;
       syncViews();
-      const bytes = rawBuf instanceof ArrayBuffer
-        ? new Uint8Array(rawBuf)
-        : (ArrayBuffer.isView(rawBuf) ? new Uint8Array(rawBuf.buffer, rawBuf.byteOffset, rawBuf.byteLength) : null);
-      if (!bytes) return;
-      u8.set(bytes.subarray(0, Math.min(bytes.byteLength, stateSize)), 0);
-      if (evBits) audio.handleEvents(evBits, winChar || i32[23]);
+      if (rawBytes.byteLength > snapMaxBytes) return;
+      pktView.set(rawBytes);
+      const ok = wasm.sf_unpack_snap(statePtr, stateSize, pktPtr, rawBytes.byteLength);
+      if (ok !== 1) return;
+      syncViews();
+      pushInterpSnapshot(performance.now());
       const mode = i32[0];
       if (mode !== lastMode) updateOverlays(mode);
-      updateHUD(true);
+      updateHUD(false);
+    },
+    onCriticalEvent(evBits, winChar) {
+      audio.handleEvents(evBits, winChar || i32[23]);
+    },
+    onHostBg(isHidden) {
+      if (isHidden) showToast("Host tabbed away — waiting for host to return…", 0, true);
+      else hideStatus();
+    },
+    onGuestLeave(slot, name, reason) {
+      if (wasm && i32) {
+        syncViews();
+        const fb = F_BASE + slot * F_STRIDE;
+        wasm.sf_config_slot(statePtr, stateSize, slot, i32[fb + 32], i32[fb + 33], i32[fb + 34], 1);
+        activeLabels[slot] = `BOT ${CHAR_NAMES[i32[fb + 34] || 0]}`;
+        showToast(`${name} ${reason} — AI bot took over!`, 3000);
+      }
     },
     onPing(ms) {
       hudPingEl.textContent = `${ms} ms`;
@@ -269,7 +462,16 @@
       i32 = new Int32Array(lastBuf, statePtr, stateSize / 4);
       f32 = new Float32Array(lastBuf, statePtr, stateSize / 4);
       u8 = new Uint8Array(lastBuf, statePtr, stateSize);
+      pktView = new Uint8Array(lastBuf, pktPtr, snapMaxBytes);
     }
+  }
+
+  function pushHostSnapshot(force, evBits) {
+    if (!net.isHost() || net.guestCount() === 0 || !wasm) return;
+    syncViews();
+    const len = wasm.sf_pack_snap(statePtr, stateSize, pktPtr, snapMaxBytes) >>> 0;
+    syncViews();
+    net.queueSnapshot(pktView, len, evBits, i32[3], i32[23], force);
   }
 
   function showToast(msg, ms = 0, isErr = false) {
@@ -284,6 +486,11 @@
     statusBanner.classList.add("hidden");
   }
 
+  function updatePlayButtonText() {
+    if (selectedTab === "ffa_cpu") btnPlayLabel.textContent = `PLAY ${offlineFfaCount}P FFA`;
+    else btnPlayLabel.textContent = `PLAY ${offlineTeamCount / 2}v${offlineTeamCount / 2}`;
+  }
+
   function selectTab(tab) {
     selectedTab = tab;
     for (const b of modeTabs) {
@@ -291,18 +498,20 @@
       b.classList.toggle("active", a);
       b.setAttribute("aria-selected", String(a));
     }
-    const isCpuLike = tab === "cpu" || tab === "team_cpu";
+    const isCpuLike = tab === "cpu" || tab === "ffa_cpu";
     paneCpu.hidden = !isCpuLike;
+    teamSizeGroup.hidden = tab !== "cpu";
+    ffaSizeGroup.hidden = tab !== "ffa_cpu";
     paneOnline.hidden = tab !== "online";
     paneLocal.hidden = tab !== "local";
-    btnPlayLabel.textContent = tab === "team_cpu" ? "PLAY 2v2 (BIG MAP)" : "PLAY 1v1";
+    updatePlayButtonText();
     onlineInlineErr.hidden = true;
   }
 
   function syncDifficultyUI(d) {
     difficulty = Math.max(0, Math.min(2, d | 0));
-    if (playKind === "cpu") hudDiffEl.textContent = DIFF_LABELS[difficulty];
-    else if (playKind === "team_cpu") hudDiffEl.textContent = "2v2 CITADEL";
+    if (playKind === "cpu") hudDiffEl.textContent = `${offlineTeamCount / 2}v${offlineTeamCount / 2} • ${DIFF_LABELS[difficulty]}`;
+    else if (playKind === "ffa_cpu") hudDiffEl.textContent = `${offlineFfaCount}P FFA`;
     else if (playKind === "local") hudDiffEl.textContent = "LOCAL 2P";
     else hudDiffEl.textContent = net.roomCode ? `ROOM ${net.roomCode}` : "ONLINE";
     for (const b of diffButtons) {
@@ -374,14 +583,13 @@
       } catch (_) {}
     }
     try {
-      if (screen.orientation && screen.orientation.lock) {
-        await screen.orientation.lock("landscape");
-      }
+      if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape");
     } catch (_) {}
-    renderer.resize();
+    renderer.resize(activeCount);
+    cacheTouchRects();
     syncFullscreenUI();
     updateOrientationPrompt();
-    setTimeout(() => { renderer.resize(); syncFullscreenUI(); updateOrientationPrompt(); }, 180);
+    setTimeout(() => { renderer.resize(activeCount); cacheTouchRects(); syncFullscreenUI(); updateOrientationPrompt(); }, 180);
   }
 
   function toggleFullscreen() {
@@ -391,7 +599,7 @@
         else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
       } catch (_) {}
       try { screen.orientation?.unlock?.(); } catch (_) {}
-      setTimeout(() => { renderer.resize(); syncFullscreenUI(); }, 120);
+      setTimeout(() => { renderer.resize(activeCount); cacheTouchRects(); syncFullscreenUI(); }, 120);
     } else {
       enterFullscreenAndLandscape();
     }
@@ -424,23 +632,29 @@
           updateOverlays(i32[0]);
         }
       }
-      renderer.resize();
+      renderer.resize(activeCount);
+      cacheTouchRects();
     }
     syncFullscreenUI();
   }
 
-  function startConfiguredMatch(mode, mapId, slots) {
+  function startConfiguredMatch(mode, mapId, ruleset, slots) {
     if (!wasm) return;
     audio.unlock();
     audio.stopVictory();
     autoPausedForRotate = false;
+    resetInterp();
     clearInputs();
     const seed = ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0) || 1;
-    wasm.sf_setup_match(statePtr, stateSize, difficulty, mode === MODE_PLAY ? 1 : 0, mapId, slots.length, seed);
+    window.SkyforgeNet.assignSkins(slots);
+    wasm.sf_setup_match_v3(statePtr, stateSize, difficulty, mode === MODE_PLAY ? 1 : 0, mapId, ruleset, slots.length, seed);
     for (const s of slots) {
       wasm.sf_config_slot(statePtr, stateSize, s.slot, 1, s.team, s.charId, s.isAi ? 1 : 0);
+      wasm.sf_set_skin(statePtr, stateSize, s.slot, s.colorIdx || 0);
     }
     syncViews();
+    renderer.resize(slots.length);
+    cacheTouchRects();
     updateLegend();
     syncDifficultyUI(i32[2]);
     updateOverlays(i32[0]);
@@ -455,8 +669,9 @@
     overlayRotate.hidden = true;
     playKind = "cpu";
     activeCount = 2;
-    activeLabels = ["AI", "AI", "", ""];
-    startConfiguredMatch(MODE_TITLE, 0, [
+    activeRuleset = RULESET_TEAM;
+    activeLabels = Array.from({ length: MAX_FIGHTERS }, () => "");
+    startConfiguredMatch(MODE_TITLE, MAP_DUEL, RULESET_TEAM, [
       { slot: 0, team: 0, charId: myChar, isAi: true },
       { slot: 1, team: 1, charId: (myChar + 1) % 6, isAi: true },
     ]);
@@ -464,37 +679,34 @@
 
   function startPlayFromTab() {
     if (touchEnabled) enterFullscreenAndLandscape();
-    const is4p = selectedTab === "team_cpu";
-    playKind = is4p ? "team_cpu" : "cpu";
-    activeCount = is4p ? 4 : 2;
+    const isFfa = selectedTab === "ffa_cpu";
+    const count = isFfa ? offlineFfaCount : offlineTeamCount;
+    const ruleset = isFfa ? RULESET_FFA : RULESET_TEAM;
+    playKind = isFfa ? "ffa_cpu" : "cpu";
+    activeCount = count;
+    activeRuleset = ruleset;
+    const mapId = mapForCount(count);
     const my = myName();
-    const pool = [0, 1, 2, 3, 4, 5].filter((x) => x !== myChar);
-    if (is4p) {
-      const slots = [
-        { slot: 0, team: 0, charId: myChar, isAi: false },
-        { slot: 1, team: 1, charId: pool[0], isAi: true },
-        { slot: 2, team: 0, charId: pool[1], isAi: true },
-        { slot: 3, team: 1, charId: pool[2], isAi: true },
-      ];
-      activeLabels = [my, CHAR_NAMES[pool[0]], CHAR_NAMES[pool[1]], CHAR_NAMES[pool[2]]];
-      startConfiguredMatch(MODE_PLAY, 1, slots);
-    } else {
-      const opp = pool[0];
-      activeLabels = [my, CHAR_NAMES[opp], "", ""];
-      startConfiguredMatch(MODE_PLAY, 0, [
-        { slot: 0, team: 0, charId: myChar, isAi: false },
-        { slot: 1, team: 1, charId: opp, isAi: true },
-      ]);
+    const slots = [{ slot: 0, team: 0, charId: myChar, isAi: false, name: my }];
+    const pool = [0, 1, 2, 3, 4, 5];
+    for (let s = 1; s < count; s++) {
+      const ch = pool[(myChar + s) % pool.length];
+      slots.push({ slot: s, team: isFfa ? s : (s % 2), charId: ch, isAi: true, name: `P${s + 1} ${CHAR_NAMES[ch]}` });
     }
+    activeLabels = Array.from({ length: MAX_FIGHTERS }, (_, i) => (slots[i] ? slots[i].name : ""));
+    startConfiguredMatch(MODE_PLAY, mapId, ruleset, slots);
   }
 
   function startLocal2P() {
     if (touchEnabled) enterFullscreenAndLandscape();
     playKind = "local";
     activeCount = 2;
+    activeRuleset = RULESET_TEAM;
     const c2 = (myChar + 1) % 6;
-    activeLabels = [myName() + " (P1)", `${CHAR_NAMES[c2]} (P2)`, "", ""];
-    startConfiguredMatch(MODE_PLAY, 0, [
+    activeLabels = Array.from({ length: MAX_FIGHTERS }, (_, i) =>
+      i === 0 ? `${myName()} (P1)` : (i === 1 ? `${CHAR_NAMES[c2]} (P2)` : "")
+    );
+    startConfiguredMatch(MODE_PLAY, MAP_DUEL, RULESET_TEAM, [
       { slot: 0, team: 0, charId: myChar, isAi: false },
       { slot: 1, team: 1, charId: c2, isAi: false },
     ]);
@@ -512,7 +724,7 @@
     if (nextPause) clearInputs();
     syncViews();
     updateOverlays(i32[0]);
-    if (net.isHost()) net.queueSnapshot(wasm.memory.buffer, statePtr, 0, i32[23], true);
+    pushHostSnapshot(true, 0);
   }
 
   function updateOverlays(mode) {
@@ -522,7 +734,7 @@
     document.body.classList.toggle("mode-over", mode === MODE_OVER);
 
     if (i32) syncDifficultyUI(i32[2]);
-    pauseDiffGroup.hidden = playKind !== "cpu" && playKind !== "team_cpu";
+    pauseDiffGroup.hidden = playKind !== "cpu" && playKind !== "ffa_cpu";
     btnRestart.hidden = net.isGuest();
     hudPingEl.hidden = !net.isGuest();
 
@@ -532,21 +744,67 @@
     updateOrientationPrompt();
 
     if (mode === MODE_OVER && lastMode !== MODE_OVER) {
-      const winner = i32[1]; // 1=Team 0 (Solar), 2=Team 1 (Storm)
-      const myTeam = playKind === "online" ? (net.mySlot % 2 === 0 ? 1 : 2) : 1;
+      const winner = i32[1];
+      const ruleset = i32[25] || 0;
       const winChar = i32[23] || 0;
-      overCard.classList.toggle("p2-won", winner === 2);
-      if (playKind === "local") {
-        overKickerEl.textContent = `${CHAR_NAMES[winChar]} EMOTE`;
-        overTitleEl.textContent = winner === 1 ? "P1 WINS!" : "P2 WINS!";
+      const ac = i32[19] || 2;
+      const mySlot = net.isGuest() ? net.mySlot : 0;
+      const myTeam = playKind === "online" ? (net.myTeam + 1) : 1;
+
+      if (ruleset === RULESET_FFA) {
+        overCard.classList.toggle("p2-won", false);
+        const wSlot = winner - 1;
+        overKickerEl.textContent = (wSlot === mySlot ? "VICTORY • " : "MATCH OVER • ") + CHAR_NAMES[winChar];
+        overTitleEl.textContent = winner === 0 ? "DRAW!" : `${activeLabels[wSlot] || `P${winner}`} WINS!`;
+        overKosEl.textContent = String(winner > 0 ? i32[F_BASE + wSlot * F_STRIDE + 31] : 0);
+
+        // Build top-3 FFA podium cleanly via DOM nodes
+        const ranks = [];
+        for (let k = 0; k < ac; k++) {
+          const fb = F_BASE + k * F_STRIDE;
+          ranks.push({ slot: k, place: i32[fb + 39] || ac, kos: i32[fb + 31] || 0, name: activeLabels[k] || `P${k + 1}` });
+        }
+        ranks.sort((a, b) => a.place - b.place || b.kos - a.kos);
+        overPodium.innerHTML = "";
+        const medals = ["1st", "2nd", "3rd"];
+        for (let r = 0; r < Math.min(3, ranks.length); r++) {
+          const chip = document.createElement("span");
+          chip.className = `podium-chip p${r + 1}`;
+          chip.textContent = `${medals[r]}: ${ranks[r].name} (${ranks[r].kos} KO)`;
+          overPodium.appendChild(chip);
+        }
+        overPodium.hidden = false;
       } else {
-        overKickerEl.textContent = (winner === myTeam ? "VICTORY • " : "DEFEAT • ") + CHAR_NAMES[winChar];
-        overTitleEl.textContent = activeCount === 4
-          ? (winner === 1 ? "TEAM SOLAR WINS!" : "TEAM STORM WINS!")
-          : `${activeLabels[winner - 1] || CHAR_NAMES[winChar]} WINS!`;
+        overPodium.hidden = true;
+        overCard.classList.toggle("p2-won", winner === 2);
+        if (playKind === "local") {
+          overKickerEl.textContent = `${CHAR_NAMES[winChar]} EMOTE`;
+          overTitleEl.textContent = winner === 1 ? "P1 WINS!" : (winner === 2 ? "P2 WINS!" : "DRAW!");
+        } else {
+          overKickerEl.textContent = (winner === myTeam ? "VICTORY • " : "DEFEAT • ") + CHAR_NAMES[winChar];
+          overTitleEl.textContent = winner === 0
+            ? "DRAW!"
+            : (ac >= 4
+              ? (winner === 1 ? "TEAM SOLAR WINS!" : "TEAM STORM WINS!")
+              : `${activeLabels[winner - 1] || CHAR_NAMES[winChar]} WINS!`);
+        }
+        // Sum KOs across all members of the winning team!
+        let sumKos = 0;
+        const wt = winner - 1;
+        if (wt >= 0) {
+          for (let k = 0; k < ac; k++) {
+            const fb = F_BASE + k * F_STRIDE;
+            if (i32[fb + 33] === wt) sumKos += i32[fb + 31];
+          }
+        }
+        overKosEl.textContent = String(sumKos);
       }
-      overKosEl.textContent = String(i32[F_BASE + (winner === 1 ? 0 : 1) * F_STRIDE + 31]);
       overTimeEl.textContent = formatTime(i32[13]);
+
+      // Guest fallback victory song in case reliable event message was delayed
+      if (net.isGuest() && !audio.activeVictory) {
+        audio.playVictory(winChar);
+      }
     }
     lastMode = mode;
   }
@@ -562,6 +820,7 @@
     return "#f8fafc";
   }
 
+  // Dirty-checked HUD updates (zero redundant DOM writes or layout-thrashing width transitions!)
   function updateHUD(force = false) {
     if (!i32 || !f32) return;
     const frame = i32[3];
@@ -569,35 +828,94 @@
     lastHudFrame = frame;
 
     const ac = i32[19] || 2;
+    const ruleset = i32[25] || 0;
+    const mySlot = net.isGuest() ? net.mySlot : 0;
+    const bigTeam = ruleset === RULESET_TEAM && ac >= 5;
+    const isFfa = ruleset === RULESET_FFA;
+
+    // Classic 2P/4P cards (or personal card on left for 6-10P / FFA)
     for (let k = 0; k < 4; k++) {
-      const fb = F_BASE + k * F_STRIDE;
       const el = slotEls[k];
-      const show = k < 2 || (ac === 4 && i32[fb + 32] !== 0);
-      el.card.hidden = !show;
+      const c = hudCache.slots[k];
+      const srcSlot = (k === 0 && (bigTeam || isFfa)) ? mySlot : k;
+      const fb = F_BASE + srcSlot * F_STRIDE;
+      const show = (k === 0)
+        || (k === 1 && !bigTeam && !isFfa)
+        || ((k === 2 || k === 3) && !bigTeam && !isFfa && ac >= 3 && i32[fb + 32] !== 0);
+      if (force || c.show !== show) { el.card.hidden = !show; c.show = show; }
       if (!show) continue;
+
+      const nm = activeLabels[srcSlot] || CHAR_NAMES[i32[fb + 34] || 0];
+      if (force || c.name !== nm) { el.name.textContent = nm; c.name = nm; }
       const d = Math.round(f32[fb + 7]);
-      el.name.textContent = activeLabels[k] || CHAR_NAMES[i32[fb + 34] || 0];
-      el.dmg.textContent = `${d}%`;
-      el.dmg.style.color = dmgColor(d);
-      if (el.sup) {
-        const sp = Math.max(0, Math.min(100, f32[fb + 10]));
-        el.sup.style.width = `${sp.toFixed(1)}%`;
-        el.sup.parentElement.classList.toggle("ready", sp >= 100);
+      if (force || c.dmg !== d) {
+        el.dmg.textContent = `${d}%`;
+        c.dmg = d;
+        const dc = dmgColor(d);
+        if (force || c.dmgCol !== dc) { el.dmg.style.color = dc; c.dmgCol = dc; }
       }
-      if (el.sh) el.sh.style.width = `${Math.max(0, Math.min(100, f32[fb + 9])).toFixed(1)}%`;
+      if (el.sup) {
+        const sp = Math.max(0, Math.min(100, f32[fb + 10])) / 100;
+        const spQ = Math.round(sp * 100);
+        if (force || c.sup !== spQ) {
+          el.sup.style.transform = `scaleX(${sp.toFixed(2)})`;
+          c.sup = spQ;
+          const rdy = spQ >= 100;
+          if (force || c.supReady !== rdy) { el.sup.parentElement.classList.toggle("ready", rdy); c.supReady = rdy; }
+        }
+      }
+      if (el.sh) {
+        const shQ = Math.round(Math.max(0, Math.min(100, f32[fb + 9])));
+        if (force || c.sh !== shQ) { el.sh.style.transform = `scaleX(${(shQ / 100).toFixed(2)})`; c.sh = shQ; }
+      }
       const st = i32[fb + 8];
-      for (let p = 0; p < 3; p++) el.pips[p].classList.toggle("alive", p < st);
+      if (force || c.st !== st) {
+        for (let p = 0; p < 3; p++) el.pips[p].classList.toggle("alive", p < st);
+        c.st = st;
+      }
     }
 
-    const mySlot = net.isGuest() ? net.mySlot : 0;
-    const mySup = Math.max(0, Math.min(100, f32[F_BASE + mySlot * F_STRIDE + 10]));
-    tbtnSuperRing.style.setProperty("--pct", `${Math.floor(mySup)}%`);
-    tbtnSuperPct.textContent = mySup >= 100 ? "MAX!" : `${Math.floor(mySup)}%`;
-    tbtnSuper.classList.toggle("ready", mySup >= 100);
-    hudTimerEl.textContent = formatTime(i32[13]);
+    // 6-10P Team Solar/Storm aggregate stock pills
+    teamSum0.hidden = !bigTeam;
+    teamSum1.hidden = !bigTeam;
+    if (bigTeam) {
+      let s0 = 0, s1 = 0, a0 = 0, a1 = 0, n0 = 0, n1 = 0;
+      for (let k = 0; k < ac; k++) {
+        const fb = F_BASE + k * F_STRIDE;
+        const stk = i32[fb + 8];
+        if (i32[fb + 33] === 0) { n0 += 1; s0 += stk; if (stk > 0) a0 += 1; }
+        else { n1 += 1; s1 += stk; if (stk > 0) a1 += 1; }
+      }
+      const t0s = `${a0}/${n0}`, t1s = `${a1}/${n1}`;
+      if (force || hudCache.ts0 !== s0) { teamStocks0.textContent = String(s0); hudCache.ts0 = s0; }
+      if (force || hudCache.ts1 !== s1) { teamStocks1.textContent = String(s1); hudCache.ts1 = s1; }
+      if (force || hudCache.ta0 !== t0s) { teamAlive0.textContent = t0s; hudCache.ta0 = t0s; }
+      if (force || hudCache.ta1 !== t1s) { teamAlive1.textContent = t1s; hudCache.ta1 = t1s; }
+    }
+
+    // FFA ALIVE counter pill
+    ffaAlivePill.hidden = !isFfa;
+    if (isFfa) {
+      const alStr = `${i32[26] || 0}/${ac}`;
+      if (force || hudCache.ffaAlive !== alStr) { ffaAliveVal.textContent = alStr; hudCache.ffaAlive = alStr; }
+    }
+
+    // Super touch button (only updates DOM when integer % changes!)
+    const mySupInt = Math.floor(Math.max(0, Math.min(100, f32[F_BASE + mySlot * F_STRIDE + 10])));
+    if (force || hudCache.superPct !== mySupInt) {
+      tbtnSuperRing.style.setProperty("--pct", `${mySupInt}%`);
+      tbtnSuperPct.textContent = mySupInt >= 100 ? "MAX!" : `${mySupInt}%`;
+      hudCache.superPct = mySupInt;
+      const rdy = mySupInt >= 100;
+      if (force || hudCache.superReady !== rdy) { tbtnSuper.classList.toggle("ready", rdy); hudCache.superReady = rdy; }
+    }
+
+    // Timer text (changes only 1x/sec!)
+    const tStr = formatTime(i32[13]);
+    if (force || hudCache.timer !== tStr) { hudTimerEl.textContent = tStr; hudCache.timer = tStr; }
   }
 
-  // ---- Input Handlers ----
+  // ---- Input & Multi-Touch (Cached Rects — Zero Layout Thrash!) ----
   const GAME_KEYS = new Set([
     "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space",
     "KeyA", "KeyD", "KeyW", "KeyS", "KeyJ", "KeyK", "KeyL", "KeyU", "KeyI",
@@ -619,10 +937,13 @@
   }, { passive: false });
   window.addEventListener("keyup", (e) => keys.delete(e.code));
   window.addEventListener("blur", () => clearInputs());
-  document.addEventListener("visibilitychange", () => { if (document.hidden) clearInputs(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearInputs();
+    if (net.isHost() && net.matchActive) net.broadcastHostBg(document.hidden);
+  });
 
   function updateJoystickFromXY(clientX, clientY) {
-    const rect = joyBase.getBoundingClientRect();
+    const rect = _joyBaseRect || joyBase.getBoundingClientRect();
     const maxR = Math.max(18, rect.width * 0.36);
     let dx = clientX - (rect.left + rect.width * 0.5);
     let dy = clientY - (rect.top + rect.height * 0.5);
@@ -641,33 +962,30 @@
   function syncTouchBtnClasses() {
     let mask = mouseBtnBit;
     for (const entry of activeTouchBtns.values()) mask |= entry.bit;
-    for (const btn of touchActionBtns) {
-      const bit = Number(btn.dataset.btn);
-      btn.classList.toggle("pressed", (mask & bit) !== 0);
+    for (let i = 0; i < _btnRects.length; i++) {
+      _btnRects[i].btn.classList.toggle("pressed", (mask & _btnRects[i].bit) !== 0);
     }
   }
-  function isInsideRect(rect, x, y, pad) {
-    return x >= rect.left - pad && x <= rect.right + pad && y >= rect.top - pad && y <= rect.bottom + pad;
-  }
-  function findActionBtnAt(x, y, prevEntry) {
-    const el = document.elementFromPoint(x, y);
-    const direct = el && el.closest ? el.closest(".tbtn") : null;
-    if (direct) return { bit: Number(direct.dataset.btn), btn: direct };
-    // Small hysteresis prevents dropping a held button if the thumb rocks slightly past its edge
-    if (prevEntry && prevEntry.btn) {
-      const r = prevEntry.btn.getBoundingClientRect();
-      const cx = r.left + r.width * 0.5;
-      const cy = r.top + r.height * 0.5;
-      if (Math.hypot(x - cx, y - cy) <= r.width * 0.5 + 16) return prevEntry;
+  function findActionBtnCached(x, y, prevEntry) {
+    for (let i = 0; i < _btnRects.length; i++) {
+      const br = _btnRects[i];
+      if (!br.rect || br.rect.width === 0) continue;
+      const cx = br.rect.left + br.rect.width * 0.5;
+      const cy = br.rect.top + br.rect.height * 0.5;
+      if (Math.hypot(x - cx, y - cy) <= br.rect.width * 0.54) return br;
+    }
+    if (prevEntry && prevEntry.rect) {
+      const cx = prevEntry.rect.left + prevEntry.rect.width * 0.5;
+      const cy = prevEntry.rect.top + prevEntry.rect.height * 0.5;
+      if (Math.hypot(x - cx, y - cy) <= prevEntry.rect.width * 0.5 + 16) return prevEntry;
     }
     return null;
   }
 
-  // Authoritative multi-touch handler: derives joystick + ALL held buttons from e.touches every event
-  // so steering and tapping/holding/sliding action buttons never disconnect each other on iOS or Android.
   function syncTouches(ev, isStart) {
+    if (isStart) cacheTouchRects();
     const touches = ev.touches;
-    const joyRect = joyZone.getBoundingClientRect();
+    const jr = _joyRect || joyZone.getBoundingClientRect();
     let joyFound = false;
     const nextBtnMap = new Map();
 
@@ -678,7 +996,11 @@
         updateJoystickFromXY(t.clientX, t.clientY);
         continue;
       }
-      if (joyTouchId === null && isStart && isInsideRect(joyRect, t.clientX, t.clientY, 18)) {
+      if (
+        joyTouchId === null && isStart &&
+        t.clientX >= jr.left - 18 && t.clientX <= jr.right + 18 &&
+        t.clientY >= jr.top - 18 && t.clientY <= jr.bottom + 18
+      ) {
         joyTouchId = t.identifier;
         joyFound = true;
         joyZone.classList.add("active");
@@ -686,7 +1008,7 @@
         continue;
       }
       const prev = activeTouchBtns.get(t.identifier) || null;
-      const hit = findActionBtnAt(t.clientX, t.clientY, prev);
+      const hit = findActionBtnCached(t.clientX, t.clientY, prev);
       if (hit) nextBtnMap.set(t.identifier, hit);
     }
 
@@ -707,10 +1029,10 @@
   touchControls.addEventListener("touchcancel", onTouchEvent, { passive: false });
   touchControls.addEventListener("contextmenu", (e) => e.preventDefault());
 
-  // Desktop mouse-only fallback when user manually toggles Touch Controls ON
+  // Mouse-only fallback when desktop user enables Touch Controls
   joyZone.addEventListener("pointerdown", (e) => {
     if (e.pointerType !== "mouse") return;
-    e.preventDefault(); audio.unlock();
+    e.preventDefault(); audio.unlock(); cacheTouchRects();
     mouseJoyActive = true; joyZone.classList.add("active");
     try { joyZone.setPointerCapture(e.pointerId); } catch (_) {}
     updateJoystickFromXY(e.clientX, e.clientY);
@@ -722,7 +1044,6 @@
   const endMouseJoy = (e) => { if (e.pointerType === "mouse" && mouseJoyActive) resetJoystick(); };
   joyZone.addEventListener("pointerup", endMouseJoy);
   joyZone.addEventListener("pointercancel", endMouseJoy);
-
   for (const btn of touchActionBtns) {
     const bit = Number(btn.dataset.btn);
     btn.addEventListener("pointerdown", (e) => {
@@ -778,10 +1099,25 @@
     });
   }
   for (const tab of modeTabs) tab.addEventListener("click", () => { audio.unlock(); selectTab(tab.dataset.playmode); });
-  for (const b of sizeBtns) {
+  for (const b of teamSizeBtns) {
     b.addEventListener("click", () => {
-      roomMaxPlayers = Number(b.dataset.size) === 4 ? 4 : 2;
-      for (const x of sizeBtns) { const a = x === b; x.classList.toggle("active", a); x.setAttribute("aria-pressed", String(a)); }
+      offlineTeamCount = Number(b.dataset.count) || 2;
+      for (const x of teamSizeBtns) x.classList.toggle("active", x === b);
+      updatePlayButtonText();
+    });
+  }
+  for (const b of ffaSizeBtns) {
+    b.addEventListener("click", () => {
+      offlineFfaCount = Number(b.dataset.count) || 6;
+      for (const x of ffaSizeBtns) x.classList.toggle("active", x === b);
+      updatePlayButtonText();
+    });
+  }
+  for (const b of onlinePresetBtns) {
+    b.addEventListener("click", () => {
+      const [rs, cnt] = String(b.dataset.preset || "team:2").split(":");
+      onlinePreset = { ruleset: rs === "ffa" ? "ffa" : "team", maxPlayers: Number(cnt) || 2 };
+      for (const x of onlinePresetBtns) x.classList.toggle("active", x === b);
     });
   }
 
@@ -795,7 +1131,7 @@
     roomCodeBox.hidden = true; lobbyErr.hidden = true; lobbySpinner.hidden = false; btnHostStart.hidden = true;
     lobbyRoleBadge.textContent = `HOST • ${CHAR_NAMES[myChar]}`;
     lobbyTitle.textContent = "CREATING ROOM…";
-    net.createRoom(roomMaxPlayers, { name: myName(), charId: myChar });
+    net.createRoom(onlinePreset.maxPlayers, onlinePreset.ruleset, { name: myName(), charId: myChar });
   });
   formJoinRoom.addEventListener("submit", (e) => {
     e.preventDefault(); audio.unlock();
@@ -829,44 +1165,36 @@
     audio.setMuted(next);
     btnMute.setAttribute("aria-pressed", String(next));
   });
-  btnFullscreen.addEventListener("click", () => {
-    audio.unlock();
-    toggleFullscreen();
-  });
-  fsChip.addEventListener("click", () => {
-    audio.unlock();
-    enterFullscreenAndLandscape();
-  });
+  btnFullscreen.addEventListener("click", () => { audio.unlock(); toggleFullscreen(); });
+  fsChip.addEventListener("click", () => { audio.unlock(); enterFullscreenAndLandscape(); });
   btnRotateGo.addEventListener("click", async () => {
     audio.unlock();
     await enterFullscreenAndLandscape();
-    if (isPortraitViewport()) {
-      showToast("Turn your phone sideways to play in landscape!", 2600);
-    }
+    if (isPortraitViewport()) showToast("Turn your phone sideways to play in landscape!", 2600);
   });
-  btnRotateSkip.addEventListener("click", () => {
-    allowPortrait = true;
-    updateOrientationPrompt();
-  });
+  btnRotateSkip.addEventListener("click", () => { allowPortrait = true; updateOrientationPrompt(); });
   btnTouchToggle.addEventListener("click", () => {
     touchEnabled = !touchEnabled;
     if (!touchEnabled) { activeTouchBtns.clear(); mouseBtnBit = 0; resetJoystick(); }
     applyTouchUI();
+    cacheTouchRects();
     updateOrientationPrompt();
   });
   for (const b of diffButtons) b.addEventListener("click", () => { audio.unlock(); setDifficulty(Number(b.dataset.diff)); });
 
   const onViewportChange = () => {
-    renderer.resize();
+    renderer.resize(activeCount);
+    cacheTouchRects();
     updateOrientationPrompt();
   };
   window.addEventListener("resize", onViewportChange);
   window.addEventListener("orientationchange", () => setTimeout(onViewportChange, 120));
+  window.visualViewport?.addEventListener("resize", onViewportChange);
   screen.orientation?.addEventListener?.("change", () => setTimeout(onViewportChange, 60));
   document.addEventListener("fullscreenchange", onViewportChange);
   document.addEventListener("webkitfullscreenchange", onViewportChange);
 
-  // ---- Input Samplers ----
+  // ---- Input Samplers (reused static objects) ----
   function sampleSingle(includeArrows = true) {
     let mx = 0, my = 0, btn = mouseBtnBit;
     if (keys.has("KeyA") || (includeArrows && keys.has("ArrowLeft"))) mx -= 100;
@@ -881,7 +1209,10 @@
     if (Math.abs(touchMoveY) > Math.abs(my)) my = touchMoveY;
     if (touchMoveY > 58) btn |= BTN_DOWN;
     for (const entry of activeTouchBtns.values()) btn |= entry.bit;
-    return { mx: Math.max(-100, Math.min(100, mx)), my: Math.max(-100, Math.min(100, my)), btn: btn >>> 0 };
+    _inP1.mx = mx < -100 ? -100 : (mx > 100 ? 100 : mx);
+    _inP1.my = my < -100 ? -100 : (my > 100 ? 100 : my);
+    _inP1.btn = btn >>> 0;
+    return _inP1;
   }
 
   function sampleLocalP2() {
@@ -894,7 +1225,8 @@
     if (keys.has("Digit2") || keys.has("Numpad2")) btn |= BTN_HEAVY;
     if (keys.has("Digit3") || keys.has("Numpad3")) btn |= BTN_DEFEND;
     if (keys.has("Digit0") || keys.has("Numpad0")) btn |= BTN_SUPER;
-    return { mx, my, btn: btn >>> 0 };
+    _inP2.mx = mx; _inP2.my = my; _inP2.btn = btn >>> 0;
+    return _inP2;
   }
 
   // ---- Main 60 Hz Fixed-Timestep Loop ----
@@ -909,8 +1241,23 @@
     if (net.isGuest()) {
       const inp = sampleSingle(true);
       net.sendInput(inp.mx, inp.my, inp.btn);
-      acc = 0;
-      renderer.render(i32, f32, { touchOn: touchEnabled, labels: activeLabels });
+      let steps = 0;
+      while (acc >= STEP_DT && steps < 3) {
+        wasm.sf_tick_vfx_only(statePtr, stateSize);
+        syncViews();
+        acc -= STEP_DT;
+        steps++;
+      }
+      const itp = computeInterp(now);
+      renderer.render(i32, f32, {
+        touchOn: touchEnabled,
+        labels: activeLabels,
+        mySlot: net.mySlot,
+        nowMs: now,
+        interpFighters: itp ? itp.outF : null,
+        interpProjs: itp ? itp.outP : null,
+        interpCam: itp ? itp.outCam : null,
+      });
       return;
     }
 
@@ -918,22 +1265,25 @@
     while (acc >= STEP_DT && steps < 4) {
       if (playKind === "local") {
         const p0 = sampleSingle(false), p1 = sampleLocalP2();
-        wasm.sf_step_2p(statePtr, stateSize, p0.mx, p0.my, p0.btn, p1.mx, p1.my, p1.btn);
+        wasm.sf_set_input(statePtr, stateSize, 0, p0.mx, p0.my, p0.btn);
+        wasm.sf_set_input(statePtr, stateSize, 1, p1.mx, p1.my, p1.btn);
       } else if (playKind === "online" && net.isHost()) {
         const p0 = sampleSingle(true);
-        const p1 = net.getGuestInput(1), p2 = net.getGuestInput(2), p3 = net.getGuestInput(3);
-        wasm.sf_step_4p(statePtr, stateSize,
-          p0.mx, p0.my, p0.btn, p1.mx, p1.my, p1.btn,
-          p2.mx, p2.my, p2.btn, p3.mx, p3.my, p3.btn);
+        wasm.sf_set_input(statePtr, stateSize, 0, p0.mx, p0.my, p0.btn);
+        for (let s = 1; s < activeCount; s++) {
+          const gi = net.getGuestInput(s);
+          if (gi) wasm.sf_set_input(statePtr, stateSize, s, gi.mx, gi.my, gi.btn);
+        }
       } else {
         const p0 = sampleSingle(true);
-        wasm.sf_step(statePtr, stateSize, p0.mx, p0.my, p0.btn);
+        wasm.sf_set_input(statePtr, stateSize, 0, p0.mx, p0.my, p0.btn);
       }
+      wasm.sf_step_all(statePtr, stateSize);
       syncViews();
       const ev = i32[11] >>> 0;
       evAccum |= ev;
       if (net.isHost() && net.guestCount() > 0) {
-        net.queueSnapshot(wasm.memory.buffer, statePtr, ev, i32[23], false);
+        pushHostSnapshot(false, ev);
       }
       acc -= STEP_DT;
       steps++;
@@ -942,19 +1292,41 @@
     const mode = i32[0];
     if (mode !== lastMode) updateOverlays(mode);
     updateHUD(false);
-    renderer.render(i32, f32, { touchOn: touchEnabled, labels: activeLabels });
+    renderer.render(i32, f32, {
+      touchOn: touchEnabled,
+      labels: activeLabels,
+      mySlot: 0,
+      nowMs: now,
+    });
   }
 
   async function boot() {
     try {
-      const resp = await fetch("skyforge.wasm", { cache: "no-store" });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status} loading skyforge.wasm`);
-      const { instance } = await WebAssembly.instantiate(await resp.arrayBuffer(), {});
+      let instance;
+      if (typeof WebAssembly.instantiateStreaming === "function") {
+        try {
+          const res = await WebAssembly.instantiateStreaming(fetch("skyforge.wasm", { cache: "no-store" }), {});
+          instance = res.instance;
+        } catch (_) {
+          const resp = await fetch("skyforge.wasm", { cache: "no-store" });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status} loading skyforge.wasm`);
+          const res = await WebAssembly.instantiate(await resp.arrayBuffer(), {});
+          instance = res.instance;
+        }
+      } else {
+        const resp = await fetch("skyforge.wasm", { cache: "no-store" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} loading skyforge.wasm`);
+        const res = await WebAssembly.instantiate(await resp.arrayBuffer(), {});
+        instance = res.instance;
+      }
+
       wasm = instance.exports;
       if (typeof wasm.__wasm_call_ctors === "function") wasm.__wasm_call_ctors();
       stateSize = wasm.sf_state_size() >>> 0;
+      snapMaxBytes = wasm.sf_snap_max_bytes() >>> 0;
       statePtr = wasm.blood_alloc(stateSize, 16) >>> 0;
-      if (!statePtr) throw new Error("Wasm state allocation failed");
+      pktPtr = wasm.blood_alloc(snapMaxBytes, 16) >>> 0; // Disjoint buffer!
+      if (!statePtr || !pktPtr) throw new Error("Wasm memory allocation failed");
 
       startTitleDemo();
       hideStatus();
@@ -967,7 +1339,7 @@
       }
       requestAnimationFrame(tick);
     } catch (err) {
-      console.error("Skyforge v2 boot failed:", err);
+      console.error("Skyforge v3 boot failed:", err);
       showToast(`Failed to load engine: ${err.message}`, 0, true);
     }
   }

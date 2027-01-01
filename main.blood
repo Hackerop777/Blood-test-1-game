@@ -2,11 +2,14 @@ namespace skyforge
 
 // ---------------------------------------------------------------------------
 // Public WebAssembly ABI exports (zero imports, zero unsafe, caps: [])
-// v2: 4-player 2v2 teams, Sky Citadel big map, 6 playable characters
+// v3: 1v1, 2v2, 3v3, 4v4, 5v5 Teams & 3-10P Solo FFA + Titan Colosseum
 // ---------------------------------------------------------------------------
 
 @export("sf_version")
-pub fn sf_version() -> u32 { 2u32 }
+pub fn sf_version() -> u32 { 3u32 }
+
+@export("sf_max_fighters")
+pub fn sf_max_fighters() -> u32 { MAX_FIGHTERS.to_u32() }
 
 @export("sf_state_size")
 pub fn sf_state_size() -> u32 { STATE_BYTES.to_u32() }
@@ -14,15 +17,22 @@ pub fn sf_state_size() -> u32 { STATE_BYTES.to_u32() }
 @export("sf_init")
 pub fn sf_init(mut state: [u8], difficulty: u32, mode: u32, seed: u32) {
     let m: i32 = if mode == 1u32 { MODE_PLAY } else { MODE_TITLE }
-    init_world_ex(mut state, difficulty, m, seed, MAP_DUEL, 2)
+    init_world_v3(mut state, difficulty, m, seed, MAP_DUEL, RULESET_TEAM, 2)
 }
 
 @export("sf_setup_match")
 pub fn sf_setup_match(mut state: [u8], difficulty: u32, mode: u32, map_id: u32, active_count: u32, seed: u32) {
     let m: i32 = if mode == 1u32 { MODE_PLAY } else { MODE_TITLE }
-    let mp: i32 = if map_id == 1u32 { MAP_CITADEL } else { MAP_DUEL }
-    let ac: i32 = if active_count >= 3u32 { 4 } else { 2 }
-    init_world_ex(mut state, difficulty, m, seed, mp, ac)
+    init_world_v3(mut state, difficulty, m, seed, map_id.to_i32(), RULESET_TEAM, active_count.to_i32())
+}
+
+@export("sf_setup_match_v3")
+pub fn sf_setup_match_v3(
+    mut state: [u8], difficulty: u32, mode: u32,
+    map_id: u32, ruleset: u32, active_count: u32, seed: u32,
+) {
+    let m: i32 = if mode == 1u32 { MODE_PLAY } else { MODE_TITLE }
+    init_world_v3(mut state, difficulty, m, seed, map_id.to_i32(), ruleset.to_i32(), active_count.to_i32())
 }
 
 @export("sf_config_slot")
@@ -30,39 +40,50 @@ pub fn sf_config_slot(mut state: [u8], slot: u32, active: u32, team: u32, char_i
     config_fighter_slot(mut state, slot.to_i32(), if active != 0u32 { 1 } else { 0 }, team.to_i32(), char_id.to_i32(), if is_ai != 0u32 { 1 } else { 0 })
 }
 
+@export("sf_set_skin")
+pub fn sf_set_skin(mut state: [u8], slot: u32, color_idx: u32) {
+    set_fighter_skin(mut state, slot.to_i32(), color_idx.to_i32())
+}
+
+@export("sf_set_input")
+pub fn sf_set_input(mut state: [u8], slot: u32, mx: i32, my: i32, btn: u32) {
+    set_slot_input(mut state, slot.to_i32(), mx, my, btn)
+}
+
+@export("sf_step_all")
+pub fn sf_step_all(mut state: [u8]) {
+    step_world(mut state)
+}
+
+@export("sf_tick_vfx_only")
+pub fn sf_tick_vfx_only(mut state: [u8]) {
+    tick_guest_vfx_and_fx(mut state)
+}
+
 @export("sf_step")
 pub fn sf_step(mut state: [u8], move_x: i32, move_y: i32, buttons: u32) {
-    step_world_4p(mut state, move_x, move_y, buttons, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32)
+    set_slot_input(mut state, 0, move_x, move_y, buttons)
+    step_world(mut state)
 }
 
 @export("sf_step_2p")
 pub fn sf_step_2p(
     mut state: [u8],
-    p1_mx: i32,
-    p1_my: i32,
-    p1_btn: u32,
-    p2_mx: i32,
-    p2_my: i32,
-    p2_btn: u32,
+    p1_mx: i32, p1_my: i32, p1_btn: u32,
+    p2_mx: i32, p2_my: i32, p2_btn: u32,
 ) {
-    step_world_4p(mut state, p1_mx, p1_my, p1_btn, p2_mx, p2_my, p2_btn, 0, 0, 0u32, 0, 0, 0u32)
+    set_slot_input(mut state, 0, p1_mx, p1_my, p1_btn)
+    set_slot_input(mut state, 1, p2_mx, p2_my, p2_btn)
+    step_world(mut state)
 }
 
 @export("sf_step_4p")
 pub fn sf_step_4p(
     mut state: [u8],
-    p0_mx: i32,
-    p0_my: i32,
-    p0_btn: u32,
-    p1_mx: i32,
-    p1_my: i32,
-    p1_btn: u32,
-    p2_mx: i32,
-    p2_my: i32,
-    p2_btn: u32,
-    p3_mx: i32,
-    p3_my: i32,
-    p3_btn: u32,
+    p0_mx: i32, p0_my: i32, p0_btn: u32,
+    p1_mx: i32, p1_my: i32, p1_btn: u32,
+    p2_mx: i32, p2_my: i32, p2_btn: u32,
+    p3_mx: i32, p3_my: i32, p3_btn: u32,
 ) {
     step_world_4p(mut state, p0_mx, p0_my, p0_btn, p1_mx, p1_my, p1_btn, p2_mx, p2_my, p2_btn, p3_mx, p3_my, p3_btn)
 }

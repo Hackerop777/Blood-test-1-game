@@ -1,0 +1,425 @@
+namespace skyforge
+
+// ---------------------------------------------------------------------------
+// Single-source-of-truth compact binary snapshot codec in Blood (zero alloc).
+// Uses std.bytes.Reader (Option-based, trap-free on Wasm!) and
+// std.bytes.store_u{16,32}_le_slice intrinsics.
+//
+// Wire layout (~333 B typical 10P, <= 773 B worst-case — well under 1200 B MTU):
+//   Header + Camera: 39 B
+//   Active Fighters: 25 B x active_count (<= 250 B)
+//   Active Hitboxes: 10 B x hb_count     (<= 100 B)
+//   Active Proj:     12 B x proj_count   (<= 384 B)
+// ---------------------------------------------------------------------------
+
+priv const WIRE_VER: u8 = 3u8
+priv const WIRE_HEADER_BYTES: u64 = 39u64
+priv const WIRE_FIGHTER_BYTES: u64 = 25u64
+priv const WIRE_HB_BYTES: u64 = 10u64
+priv const WIRE_PROJ_BYTES: u64 = 12u64
+
+@inline @overflow(wrap)
+priv fn put_u8(mut out: [u8], at: u64, v: u8) -> u64 {
+    out[at] = v
+    at + 1u64
+}
+
+@inline @overflow(wrap)
+priv fn put_u16(mut out: [u8], at: u64, v: u16) -> u64 {
+    std.bytes.store_u16_le_slice(mut out, at, v)
+    at + 2u64
+}
+
+@inline @overflow(wrap)
+priv fn put_i16(mut out: [u8], at: u64, v: i16) -> u64 {
+    std.bytes.store_u16_le_slice(mut out, at, v.to_u16())
+    at + 2u64
+}
+
+@inline @overflow(wrap)
+priv fn put_u32(mut out: [u8], at: u64, v: u32) -> u64 {
+    std.bytes.store_u32_le_slice(mut out, at, v)
+    at + 4u64
+}
+
+@export("sf_snap_max_bytes")
+pub fn sf_snap_max_bytes() -> u32 { SNAP_MAX_BYTES.to_u32() }
+
+@export("sf_pack_snap")
+@overflow(wrap)
+pub fn sf_pack_snap(state: [u8], mut out: [u8]) -> u32 {
+    if out.len() < SNAP_MAX_BYTES || state.len() < STATE_BYTES {
+        return 0u32
+    }
+
+    let ac: i32 = rd_i32(state, H_ACTIVE_COUNT)
+    if ac < 0 { ac = 0 } else if ac > MAX_FIGHTERS { ac = MAX_FIGHTERS }
+
+    // Count active hitboxes & projectiles first
+    let hb_cnt: i32 = 0
+    let i: i32 = 0
+    while i < MAX_FIGHTERS {
+        if rd_i32(state, hb_base(i) + HB_ACTIVE) != 0 { hb_cnt += 1 }
+        i += 1
+    }
+    let proj_cnt: i32 = 0
+    let p: u64 = 0u64
+    while p < PROJ_COUNT {
+        if rd_i32(state, PROJ_BASE + p * PROJ_STRIDE + PR_KIND) != 0 { proj_cnt += 1 }
+        p += 1u64
+    }
+
+    let mode: u8 = (rd_i32(state, H_MODE) & 3).to_u8()
+    let map_id: u8 = (rd_i32(state, H_MAP) & 3).to_u8()
+    let ruleset: u8 = (rd_i32(state, H_RULESET) & 1).to_u8()
+    let flags: u8 = mode | (map_id << 2u8) | (ruleset << 4u8)
+
+    // Header (31 B) + Camera (8 B) = 39 B
+    let at: u64 = 0u64
+    at = put_u8(mut out, at, WIRE_VER)
+    at = put_u8(mut out, at, flags)
+    at = put_u8(mut out, at, (rd_i32(state, H_DIFF) & 3).to_u8())
+    at = put_u8(mut out, at, ac.to_u8())
+    at = put_u8(mut out, at, (rd_i32(state, H_ALIVE_COUNT) & 15).to_u8())
+    at = put_u8(mut out, at, (rd_i32(state, H_WINNER) & 15).to_u8())
+    at = put_u8(mut out, at, (rd_i32(state, H_WIN_CHAR) & 15).to_u8())
+    at = put_u8(mut out, at, (rd_i32(state, H_KO_SIDE) & 7).to_u8())
+    at = put_u8(mut out, at, (rd_i32(state, H_KO_WHO) & 15).to_u8())
+    at = put_u32(mut out, at, rd_u32(state, H_FRAME))
+    at = put_u32(mut out, at, rd_u32(state, H_MATCH_F))
+    at = put_u16(mut out, at, clamp_to_u16(rd_i32(state, H_COUNTDOWN).to_f32(), 0.0, 65535.0))
+    at = put_u16(mut out, at, clamp_to_u16(rd_i32(state, H_EMOTE_T).to_f32(), 0.0, 65535.0))
+    at = put_i16(mut out, at, clamp_to_i16(rd_f32(state, H_KO_X), -16000.0, 16000.0))
+    at = put_i16(mut out, at, clamp_to_i16(rd_f32(state, H_KO_Y), -16000.0, 16000.0))
+    at = put_u8(mut out, at, hb_cnt.to_u8())
+    at = put_u8(mut out, at, proj_cnt.to_u8())
+    at = put_u8(mut out, at, 0u8)
+    at = put_u8(mut out, at, 0u8)
+    at = put_u8(mut out, at, 0u8)
+    at = put_u8(mut out, at, 0u8)
+
+    // Camera (8 B)
+    at = put_i16(mut out, at, clamp_to_i16(rd_f32(state, H_CAM_X), -16000.0, 16000.0))
+    at = put_i16(mut out, at, clamp_to_i16(rd_f32(state, H_CAM_Y), -16000.0, 16000.0))
+    at = put_u16(mut out, at, clamp_to_u16(rd_f32(state, H_CAM_ZOOM) * 1000.0, 100.0, 4000.0))
+    at = put_u8(mut out, at, clamp_to_u8(rd_f32(state, H_SHAKE) * 8.0, 0.0, 255.0))
+    at = put_u8(mut out, at, clamp_to_u8(rd_f32(state, H_KO_FLASH) * 255.0, 0.0, 255.0))
+
+    // Active Fighters (25 B each — velocity i16 x 16 prevents knockback sign-flip overflow!)
+    i = 0
+    while i < ac {
+        let b: u64 = f_base(i)
+        at = put_i16(mut out, at, clamp_to_i16(rd_f32(state, b + F_X) * 2.0, -32000.0, 32000.0))
+        at = put_i16(mut out, at, clamp_to_i16(rd_f32(state, b + F_Y) * 2.0, -32000.0, 32000.0))
+        at = put_i16(mut out, at, clamp_to_i16(rd_f32(state, b + F_VX) * 16.0, -32000.0, 32000.0))
+        at = put_i16(mut out, at, clamp_to_i16(rd_f32(state, b + F_VY) * 16.0, -32000.0, 32000.0))
+        at = put_u8(mut out, at, if rd_i32(state, b + F_FACING) < 0 { 0u8 } else { 1u8 })
+        at = put_u8(mut out, at, (rd_i32(state, b + F_STATE) & 255).to_u8())
+        at = put_u16(mut out, at, (rd_i32(state, b + F_STATE_F) & 65535).to_u16())
+        at = put_u16(mut out, at, clamp_to_u16(rd_f32(state, b + F_DMG) * 10.0, 0.0, 9990.0))
+        at = put_u8(mut out, at, (rd_i32(state, b + F_STOCKS) & 255).to_u8())
+        at = put_u8(mut out, at, clamp_to_u8(rd_f32(state, b + F_SHIELD), 0.0, 100.0))
+        at = put_u8(mut out, at, clamp_to_u8(rd_f32(state, b + F_SUPER), 0.0, 100.0))
+        let f_flags: u8 =
+            (if rd_i32(state, b + F_GROUND) != 0 { 1u8 } else { 0u8 })
+            | (if rd_i32(state, b + F_CHILL) > 0 { 2u8 } else { 0u8 })
+            | (if rd_i32(state, b + F_INVULN) > 0 { 4u8 } else { 0u8 })
+            | (if rd_i32(state, b + F_IS_AI) != 0 { 8u8 } else { 0u8 })
+            | (if rd_i32(state, b + F_ACTIVE) != 0 { 16u8 } else { 0u8 })
+            | (((rd_i32(state, b + F_COLOR_IDX) & 3).to_u8()) << 5u8)
+        at = put_u8(mut out, at, f_flags)
+        at = put_u8(mut out, at, (rd_i32(state, b + F_TEAM) & 15).to_u8())
+        at = put_u8(mut out, at, (rd_i32(state, b + F_CHAR) & 15).to_u8())
+        at = put_u8(mut out, at, (rd_i32(state, b + F_KOS) & 255).to_u8())
+        at = put_u8(mut out, at, (rd_i32(state, b + F_PLACE) & 15).to_u8())
+        let combo_hf: u8 = (if rd_i32(state, b + F_COMBO) != 0 { 1u8 } else { 0u8 })
+            | (((rd_i32(state, b + F_HFLASH) & 15).to_u8()) << 1u8)
+        at = put_u8(mut out, at, combo_hf)
+        at = put_u8(mut out, at, clamp_to_u8(rd_f32(state, b + F_SX) * 64.0, 16.0, 255.0))
+        at = put_u8(mut out, at, clamp_to_u8(rd_f32(state, b + F_SY) * 64.0, 16.0, 255.0))
+        i += 1
+    }
+
+    // Active Hitboxes (10 B each)
+    i = 0
+    while i < MAX_FIGHTERS {
+        let hb: u64 = hb_base(i)
+        if rd_i32(state, hb + HB_ACTIVE) != 0 {
+            let slot_kind: u8 = (i & 15).to_u8() | (((rd_i32(state, hb + HB_KIND) & 7).to_u8()) << 4u8)
+            at = put_u8(mut out, at, slot_kind)
+            at = put_u8(mut out, at, (rd_i32(state, hb + HB_CHAR) & 15).to_u8())
+            at = put_i16(mut out, at, clamp_to_i16(rd_f32(state, hb + HB_X) * 2.0, -32000.0, 32000.0))
+            at = put_i16(mut out, at, clamp_to_i16(rd_f32(state, hb + HB_Y) * 2.0, -32000.0, 32000.0))
+            at = put_u8(mut out, at, clamp_to_u8(rd_f32(state, hb + HB_HW), 0.0, 255.0))
+            at = put_u8(mut out, at, clamp_to_u8(rd_f32(state, hb + HB_HH), 0.0, 255.0))
+            at = put_u8(mut out, at, clamp_to_u8(rd_f32(state, hb + HB_AGE) * 255.0, 0.0, 255.0))
+            at = put_u8(mut out, at, 0u8)
+        }
+        i += 1
+    }
+
+    // Active Projectiles (12 B each)
+    p = 0u64
+    while p < PROJ_COUNT {
+        let pb: u64 = PROJ_BASE + p * PROJ_STRIDE
+        let pkind: i32 = rd_i32(state, pb + PR_KIND)
+        if pkind != 0 {
+            at = put_u8(mut out, at, (pkind & 15).to_u8() | (((rd_i32(state, pb + PR_OWNER) & 15).to_u8()) << 4u8))
+            at = put_u8(mut out, at, clamp_to_u8(rd_f32(state, pb + PR_RAD), 0.0, 255.0))
+            at = put_i16(mut out, at, clamp_to_i16(rd_f32(state, pb + PR_X) * 2.0, -32000.0, 32000.0))
+            at = put_i16(mut out, at, clamp_to_i16(rd_f32(state, pb + PR_Y) * 2.0, -32000.0, 32000.0))
+            at = put_i16(mut out, at, clamp_to_i16(rd_f32(state, pb + PR_VX) * 16.0, -32000.0, 32000.0))
+            at = put_i16(mut out, at, clamp_to_i16(rd_f32(state, pb + PR_VY) * 16.0, -32000.0, 32000.0))
+            at = put_u16(mut out, at, clamp_to_u16(rd_i32(state, pb + PR_LIFE).to_f32(), 0.0, 65535.0))
+        }
+        p += 1u64
+    }
+
+    at.to_u32()
+}
+
+@export("sf_unpack_snap")
+@overflow(wrap)
+pub fn sf_unpack_snap(mut state: [u8], pkt: [u8]) -> u32 {
+    if state.len() < STATE_BYTES || pkt.len() < WIRE_HEADER_BYTES {
+        return 0u32
+    }
+
+    let r: std.bytes.Reader = std.bytes.Reader.new(pkt)
+    let .Some(ver) = r.u8() else { return 0u32 }
+    if ver != WIRE_VER { return 0u32 }
+    let .Some(flags) = r.u8() else { return 0u32 }
+    let .Some(diff) = r.u8() else { return 0u32 }
+    let .Some(ac_u) = r.u8() else { return 0u32 }
+    let ac: i32 = ac_u.to_i32()
+    if ac > MAX_FIGHTERS { return 0u32 }
+    let .Some(alive_u) = r.u8() else { return 0u32 }
+    let .Some(winner_u) = r.u8() else { return 0u32 }
+    let .Some(win_char_u) = r.u8() else { return 0u32 }
+    let .Some(ko_side_u) = r.u8() else { return 0u32 }
+    let .Some(ko_who_u) = r.u8() else { return 0u32 }
+    let .Some(frame) = r.u32_le() else { return 0u32 }
+    let .Some(match_f) = r.u32_le() else { return 0u32 }
+    let .Some(countdown) = r.u16_le() else { return 0u32 }
+    let .Some(emote_t) = r.u16_le() else { return 0u32 }
+    let .Some(ko_x_u) = r.u16_le() else { return 0u32 }
+    let .Some(ko_y_u) = r.u16_le() else { return 0u32 }
+    let .Some(hb_cnt_u) = r.u8() else { return 0u32 }
+    let .Some(proj_cnt_u) = r.u8() else { return 0u32 }
+    let .Some(_) = r.skip(4u64) else { return 0u32 }
+    let hb_cnt: i32 = hb_cnt_u.to_i32()
+    let proj_cnt: i32 = proj_cnt_u.to_i32()
+    if hb_cnt > MAX_FIGHTERS || proj_cnt > PROJ_COUNT.to_i32() { return 0u32 }
+
+    let .Some(cam_x_u) = r.u16_le() else { return 0u32 }
+    let .Some(cam_y_u) = r.u16_le() else { return 0u32 }
+    let .Some(cam_z_u) = r.u16_le() else { return 0u32 }
+    let .Some(shake_u) = r.u8() else { return 0u32 }
+    let .Some(kof_u) = r.u8() else { return 0u32 }
+
+    // Validate remaining payload length BEFORE mutating state (prevents partial corrupt frames)
+    let need: u64 = ac.to_u64() * WIRE_FIGHTER_BYTES + hb_cnt.to_u64() * WIRE_HB_BYTES + proj_cnt.to_u64() * WIRE_PROJ_BYTES
+    if r.remaining() < need { return 0u32 }
+
+    // Snapshot previous fighter state for guest-side VFX diff spawning
+    let prev_dmg: [f32; 10] = [0.0; 10]
+    let prev_stocks: [i32; 10] = [0; 10]
+    let prev_ground: [i32; 10] = [0; 10]
+    let i: i32 = 0
+    while i < MAX_FIGHTERS {
+        let fb: u64 = f_base(i)
+        prev_dmg[i.to_u64()] = rd_f32(state, fb + F_DMG)
+        prev_stocks[i.to_u64()] = rd_i32(state, fb + F_STOCKS)
+        prev_ground[i.to_u64()] = rd_i32(state, fb + F_GROUND)
+        i += 1
+    }
+    let prev_frame: u32 = rd_u32(state, H_FRAME)
+    let has_prev: bool = rd_i32(state, H_ACTIVE_COUNT) > 0 && frame >= prev_frame
+
+    let mode: i32 = (flags & 3u8).to_i32()
+    let map_id: i32 = ((flags >> 2u8) & 3u8).to_i32()
+    let ruleset: i32 = ((flags >> 4u8) & 1u8).to_i32()
+    let aspec: ArenaSpec = arena_spec(arena_from_i32(map_id))
+
+    wr_i32(mut state, H_MODE, mode)
+    wr_i32(mut state, H_MAP, map_id)
+    wr_i32(mut state, H_RULESET, ruleset)
+    wr_i32(mut state, H_DIFF, diff.to_i32())
+    wr_i32(mut state, H_ACTIVE_COUNT, ac)
+    wr_i32(mut state, H_ALIVE_COUNT, alive_u.to_i32())
+    wr_i32(mut state, H_WINNER, winner_u.to_i32())
+    wr_i32(mut state, H_WIN_CHAR, win_char_u.to_i32())
+    wr_i32(mut state, H_KO_SIDE, ko_side_u.to_i32())
+    wr_i32(mut state, H_KO_WHO, ko_who_u.to_i32())
+    wr_u32(mut state, H_FRAME, frame)
+    wr_u32(mut state, H_MATCH_F, match_f)
+    wr_i32(mut state, H_COUNTDOWN, countdown.to_i32())
+    wr_i32(mut state, H_EMOTE_T, emote_t.to_i32())
+    wr_f32(mut state, H_KO_X, ko_x_u.to_i16().to_f32())
+    wr_f32(mut state, H_KO_Y, ko_y_u.to_i16().to_f32())
+    wr_f32(mut state, H_STAGE_L, aspec.stage_l)
+    wr_f32(mut state, H_STAGE_R, aspec.stage_r)
+    wr_f32(mut state, H_STAGE_T, aspec.stage_t)
+    wr_f32(mut state, H_CAM_X, cam_x_u.to_i16().to_f32())
+    wr_f32(mut state, H_CAM_Y, cam_y_u.to_i16().to_f32())
+    wr_f32(mut state, H_CAM_ZOOM, cam_z_u.to_f32() / 1000.0)
+    let new_shake: f32 = shake_u.to_f32() / 8.0
+    if new_shake > rd_f32(state, H_SHAKE) || !has_prev {
+        wr_f32(mut state, H_SHAKE, new_shake)
+    }
+    let new_kof: f32 = kof_u.to_f32() / 255.0
+    if new_kof > rd_f32(state, H_KO_FLASH) || !has_prev {
+        wr_f32(mut state, H_KO_FLASH, new_kof)
+    }
+
+    // Unpack active fighters & diff-spawn guest VFX!
+    i = 0
+    while i < ac {
+        let .Some(xu) = r.u16_le() else { return 0u32 }
+        let .Some(yu) = r.u16_le() else { return 0u32 }
+        let .Some(vxu) = r.u16_le() else { return 0u32 }
+        let .Some(vyu) = r.u16_le() else { return 0u32 }
+        let .Some(face_u) = r.u8() else { return 0u32 }
+        let .Some(st_u) = r.u8() else { return 0u32 }
+        let .Some(sf_u) = r.u16_le() else { return 0u32 }
+        let .Some(dmg_u) = r.u16_le() else { return 0u32 }
+        let .Some(stocks_u) = r.u8() else { return 0u32 }
+        let .Some(sh_u) = r.u8() else { return 0u32 }
+        let .Some(sup_u) = r.u8() else { return 0u32 }
+        let .Some(ff_u) = r.u8() else { return 0u32 }
+        let .Some(team_u) = r.u8() else { return 0u32 }
+        let .Some(char_u) = r.u8() else { return 0u32 }
+        let .Some(kos_u) = r.u8() else { return 0u32 }
+        let .Some(place_u) = r.u8() else { return 0u32 }
+        let .Some(chf_u) = r.u8() else { return 0u32 }
+        let .Some(sx_u) = r.u8() else { return 0u32 }
+        let .Some(sy_u) = r.u8() else { return 0u32 }
+
+        let fx: f32 = xu.to_i16().to_f32() * 0.5
+        let fy: f32 = yu.to_i16().to_f32() * 0.5
+        let fvx: f32 = vxu.to_i16().to_f32() / 16.0
+        let fvy: f32 = vyu.to_i16().to_f32() / 16.0
+        let facing: i32 = if face_u == 0u8 { -1 } else { 1 }
+        let st: i32 = st_u.to_i32()
+        let dmg: f32 = dmg_u.to_f32() / 10.0
+        let stocks: i32 = stocks_u.to_i32()
+        let ground: i32 = if (ff_u & 1u8) != 0u8 { 1 } else { 0 }
+        let ch: i32 = char_u.to_i32()
+        let tm: i32 = team_u.to_i32()
+
+        let b: u64 = f_base(i)
+        wr_f32(mut state, b + F_X, fx)
+        wr_f32(mut state, b + F_Y, fy)
+        wr_f32(mut state, b + F_VX, fvx)
+        wr_f32(mut state, b + F_VY, fvy)
+        wr_i32(mut state, b + F_FACING, facing)
+        wr_i32(mut state, b + F_STATE, st)
+        wr_i32(mut state, b + F_STATE_F, sf_u.to_i32())
+        wr_f32(mut state, b + F_DMG, dmg)
+        wr_i32(mut state, b + F_STOCKS, stocks)
+        wr_f32(mut state, b + F_SHIELD, sh_u.to_f32())
+        wr_f32(mut state, b + F_SUPER, sup_u.to_f32())
+        wr_i32(mut state, b + F_GROUND, ground)
+        wr_i32(mut state, b + F_CHILL, if (ff_u & 2u8) != 0u8 { 10 } else { 0 })
+        wr_i32(mut state, b + F_INVULN, if (ff_u & 4u8) != 0u8 { 10 } else { 0 })
+        wr_i32(mut state, b + F_IS_AI, if (ff_u & 8u8) != 0u8 { 1 } else { 0 })
+        wr_i32(mut state, b + F_ACTIVE, if (ff_u & 16u8) != 0u8 { 1 } else { 0 })
+        wr_i32(mut state, b + F_COLOR_IDX, ((ff_u >> 5u8) & 3u8).to_i32())
+        wr_i32(mut state, b + F_TEAM, tm)
+        wr_i32(mut state, b + F_CHAR, ch)
+        wr_i32(mut state, b + F_KOS, kos_u.to_i32())
+        wr_i32(mut state, b + F_PLACE, place_u.to_i32())
+        wr_i32(mut state, b + F_COMBO, (chf_u & 1u8).to_i32())
+        wr_i32(mut state, b + F_HFLASH, ((chf_u >> 1u8) & 15u8).to_i32())
+        wr_f32(mut state, b + F_SX, sx_u.to_f32() / 64.0)
+        wr_f32(mut state, b + F_SY, sy_u.to_f32() / 64.0)
+
+        if has_prev {
+            let od: f32 = prev_dmg[i.to_u64()]
+            if dmg > od + 0.5 && stocks >= prev_stocks[i.to_u64()] {
+                let delta: i32 = (dmg - od).to_i32()
+                let pk: i32 = if delta >= 18 { PK_KO } else { PK_SPARK }
+                spawn_burst(mut state, pk, fx, fy - 36.0, if delta >= 18 { 10 } else { 5 }, 8.0, if delta >= 18 { 8.0 } else { 5.5 })
+                spawn_particle(mut state, PK_RING, fx, fy - 36.0, 0.0, 0.0, if delta >= 18 { 22.0 } else { 12.0 })
+                spawn_popup(mut state, fx, fy, delta, if ruleset == RULESET_FFA { i + 10 } else { tm + 1 })
+            }
+            if stocks < prev_stocks[i.to_u64()] {
+                let kx: f32 = rd_f32(state, H_KO_X)
+                let ky: f32 = rd_f32(state, H_KO_Y)
+                spawn_burst(mut state, PK_KO, kx, ky, 16, 12.0, 9.5)
+            }
+            if st == ST_DODGE {
+                spawn_afterimage(mut state, ch, fx, fy, facing)
+            }
+            if ground == 1 && prev_ground[i.to_u64()] == 0 {
+                spawn_dust(mut state, fx, fy, 4)
+            }
+        }
+        i += 1
+    }
+    while i < MAX_FIGHTERS {
+        wr_i32(mut state, f_base(i) + F_ACTIVE, 0)
+        wr_i32(mut state, f_base(i) + F_STOCKS, 0)
+        i += 1
+    }
+
+    // Clear & unpack active hitboxes
+    i = 0
+    while i < MAX_FIGHTERS {
+        wr_i32(mut state, hb_base(i) + HB_ACTIVE, 0)
+        i += 1
+    }
+    i = 0
+    while i < hb_cnt {
+        let .Some(sk) = r.u8() else { return 0u32 }
+        let .Some(ch_u) = r.u8() else { return 0u32 }
+        let .Some(hxu) = r.u16_le() else { return 0u32 }
+        let .Some(hyu) = r.u16_le() else { return 0u32 }
+        let .Some(hw_u) = r.u8() else { return 0u32 }
+        let .Some(hh_u) = r.u8() else { return 0u32 }
+        let .Some(age_u) = r.u8() else { return 0u32 }
+        let .Some(_) = r.u8() else { return 0u32 }
+        let slot: i32 = (sk & 15u8).to_i32()
+        if slot >= 0 && slot < MAX_FIGHTERS {
+            let hb: u64 = hb_base(slot)
+            wr_i32(mut state, hb + HB_ACTIVE, 1)
+            wr_i32(mut state, hb + HB_KIND, ((sk >> 4u8) & 7u8).to_i32())
+            wr_i32(mut state, hb + HB_CHAR, ch_u.to_i32())
+            wr_f32(mut state, hb + HB_X, hxu.to_i16().to_f32() * 0.5)
+            wr_f32(mut state, hb + HB_Y, hyu.to_i16().to_f32() * 0.5)
+            wr_f32(mut state, hb + HB_HW, hw_u.to_f32())
+            wr_f32(mut state, hb + HB_HH, hh_u.to_f32())
+            wr_f32(mut state, hb + HB_AGE, age_u.to_f32() / 255.0)
+        }
+        i += 1
+    }
+
+    // Clear & unpack active projectiles
+    let p: u64 = 0u64
+    while p < PROJ_COUNT {
+        wr_i32(mut state, PROJ_BASE + p * PROJ_STRIDE + PR_KIND, 0)
+        p += 1u64
+    }
+    i = 0
+    while i < proj_cnt {
+        let .Some(ko) = r.u8() else { return 0u32 }
+        let .Some(rad_u) = r.u8() else { return 0u32 }
+        let .Some(pxu) = r.u16_le() else { return 0u32 }
+        let .Some(pyu) = r.u16_le() else { return 0u32 }
+        let .Some(pvxu) = r.u16_le() else { return 0u32 }
+        let .Some(pvyu) = r.u16_le() else { return 0u32 }
+        let .Some(life_u) = r.u16_le() else { return 0u32 }
+        let pb: u64 = PROJ_BASE + i.to_u64() * PROJ_STRIDE
+        wr_i32(mut state, pb + PR_KIND, (ko & 15u8).to_i32())
+        wr_i32(mut state, pb + PR_OWNER, ((ko >> 4u8) & 15u8).to_i32())
+        wr_f32(mut state, pb + PR_RAD, rad_u.to_f32())
+        wr_f32(mut state, pb + PR_X, pxu.to_i16().to_f32() * 0.5)
+        wr_f32(mut state, pb + PR_Y, pyu.to_i16().to_f32() * 0.5)
+        wr_f32(mut state, pb + PR_VX, pvxu.to_i16().to_f32() / 16.0)
+        wr_f32(mut state, pb + PR_VY, pvyu.to_i16().to_f32() / 16.0)
+        wr_i32(mut state, pb + PR_LIFE, life_u.to_i32())
+        i += 1
+    }
+
+    1u32
+}

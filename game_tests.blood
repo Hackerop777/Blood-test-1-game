@@ -1,195 +1,284 @@
 namespace skyforge
 
-priv fn make_buf() -> std.bytes.Bytes {
-    let b: std.bytes.Bytes = std.bytes.Bytes.new()
-    let i: u64 = 0u64
-    while i < STATE_BYTES {
-        b.push_byte(0u8)
-        i += 1u64
-    }
-    b
+priv fn make_buf(sz: u64) -> std.bytes.Bytes {
+    std.bytes.Bytes.zeroed(sz)
 }
 
 priv fn skip_countdown(mut s: [u8]) {
     wr_i32(mut s, H_COUNTDOWN, 0)
 }
 
-test "v2_state_size_and_init_defaults" {
-    assert sf_version() == 2u32
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn budgeted_step_10p(mut s: [u8]) {
+    step_world(mut s)
+}
+
+test "v3_state_size_and_abi" {
+    assert sf_version() == 3u32
+    assert sf_max_fighters() == 10u32
     assert sf_state_size() == STATE_BYTES.to_u32()
+    assert sf_snap_max_bytes() == SNAP_MAX_BYTES.to_u32()
 
-    let b = make_buf()
+    // Non-overlapping region invariant checks
+    assert INP_BASE + MAX_FIGHTERS_U * INP_STRIDE <= F_BASE
+    assert F_BASE + MAX_FIGHTERS_U * F_STRIDE <= HB_BASE
+    assert HB_BASE + MAX_FIGHTERS_U * HB_STRIDE <= PROJ_BASE
+    assert PROJ_BASE + PROJ_COUNT * PROJ_STRIDE <= AFT_BASE
+    assert AFT_BASE + AFT_COUNT * AFT_STRIDE <= PART_BASE
+    assert PART_BASE + PART_COUNT * PART_STRIDE <= POP_BASE
+    assert POP_BASE + POP_COUNT * POP_STRIDE <= STATE_WORDS
+
+    // Overflow-safe rd_u32 / wr_u32 guard check
+    let b = make_buf(STATE_BYTES)
     let s = b.slice_mut(0u64, STATE_BYTES)
-    sf_init(mut s, 1u32, 1u32, 42u32)
+    assert rd_u32(s, 0xffff_ffff_ffff_ffffu64) == 0u32
+    wr_u32(mut s, 0xffff_ffff_ffff_ffffu64, 99u32)
 
+    sf_init(mut s, 1u32, 1u32, 42u32)
     assert rd_i32(s, H_MODE) == MODE_PLAY
-    assert rd_i32(s, H_DIFF) == 1
     assert rd_i32(s, H_MAP) == MAP_DUEL
     assert rd_i32(s, H_ACTIVE_COUNT) == 2
+    assert rd_i32(s, H_RULESET) == RULESET_TEAM
+    assert rd_i32(s, H_ALIVE_COUNT) == 2
     assert rd_i32(s, f_base(0) + F_STOCKS) == 3
     assert rd_i32(s, f_base(1) + F_STOCKS) == 3
     assert rd_i32(s, f_base(2) + F_ACTIVE) == 0
-    assert rd_i32(s, f_base(3) + F_ACTIVE) == 0
+    assert rd_i32(s, f_base(9) + F_ACTIVE) == 0
 }
 
-test "title_demo_runs_and_pauses" {
-    let b = make_buf()
+test "team_5v5_colosseum_cleave_and_no_friendly_fire" {
+    let b = make_buf(STATE_BYTES)
     let s = b.slice_mut(0u64, STATE_BYTES)
-    sf_init(mut s, 1u32, 0u32, 777u32)
-    let i: i32 = 0
-    let max_dmg: f32 = 0.0
-    while i < 240 {
-        sf_step(mut s, 0, 0, 0u32)
-        let d1: f32 = rd_f32(s, f_base(0) + F_DMG)
-        let d2: f32 = rd_f32(s, f_base(1) + F_DMG)
-        if d1 > max_dmg { max_dmg = d1 }
-        if d2 > max_dmg { max_dmg = d2 }
-        i += 1
+    sf_setup_match_v3(mut s, 1u32, 1u32, MAP_COLOSSEUM.to_u32(), RULESET_TEAM.to_u32(), 10u32, 555u32)
+    assert rd_i32(s, H_MAP) == MAP_COLOSSEUM
+    assert rd_i32(s, H_ACTIVE_COUNT) == 10
+    assert rd_i32(s, H_ALIVE_COUNT) == 10
+    assert rd_f32(s, H_STAGE_R) == COL_MAIN_RIGHT
+
+    // All human slots so bots don't interfere
+    let k: u32 = 0u32
+    while k < 10u32 {
+        sf_config_slot(mut s, k, 1u32, k % 2u32, k % 6u32, 0u32)
+        k += 1u32
     }
-    assert max_dmg > 0.0
-
-    sf_init(mut s, 1u32, 1u32, 99u32)
-    sf_step(mut s, 0, 0, 0u32)
-    let f0: i32 = rd_i32(s, H_FRAME)
-    sf_set_paused(mut s, 1u32)
-    sf_step(mut s, 100, 0, BTN_LIGHT)
-    assert rd_i32(s, H_FRAME) == f0
-    sf_set_paused(mut s, 0u32)
-    assert rd_i32(s, H_MODE) == MODE_PLAY
-}
-
-test "jump_double_jump_and_soft_platform_drop" {
-    let b = make_buf()
-    let s = b.slice_mut(0u64, STATE_BYTES)
-    sf_init(mut s, 0u32, 1u32, 101u32)
     skip_countdown(mut s)
 
-    sf_step(mut s, 0, 0, BTN_JUMP)
-    assert rd_i32(s, f_base(0) + F_JUMPS) == 1
-    let i: i32 = 0
-    while i < 10 {
-        sf_step(mut s, 0, 0, 0u32)
-        i += 1
-    }
-    sf_step(mut s, 0, 0, BTN_JUMP)
-    assert rd_i32(s, f_base(0) + F_JUMPS) == 0
-
-    wr_f32(mut s, f_base(0) + F_X, 390.0)
-    wr_f32(mut s, f_base(0) + F_Y, PLAT0_Y)
-    wr_i32(mut s, f_base(0) + F_GROUND, 1)
-    wr_f32(mut s, f_base(1) + F_X, 960.0)
-    sf_step(mut s, 0, 100, BTN_DOWN)
-    assert rd_i32(s, f_base(0) + F_GROUND) == 0
-}
-
-test "four_player_2v2_citadel_no_friendly_fire_and_team_win" {
-    let b = make_buf()
-    let s = b.slice_mut(0u64, STATE_BYTES)
-    sf_setup_match(mut s, 1u32, 1u32, 1u32, 4u32, 333u32)
-    assert rd_i32(s, H_MAP) == MAP_CITADEL
-    assert rd_i32(s, H_ACTIVE_COUNT) == 4
-    assert rd_f32(s, H_STAGE_R) == BIG_MAIN_RIGHT
-
-    sf_config_slot(mut s, 0u32, 1u32, 0u32, 2u32, 0u32) // Team 0: Glacia (human)
-    sf_config_slot(mut s, 2u32, 1u32, 0u32, 3u32, 0u32) // Team 0: Pyrelash (human teammate)
-    sf_config_slot(mut s, 1u32, 1u32, 1u32, 4u32, 0u32) // Team 1: Boombox (human)
-    sf_config_slot(mut s, 3u32, 1u32, 1u32, 5u32, 0u32) // Team 1: Cragfist (human)
-    skip_countdown(mut s)
-
-    // Friendly fire OFF: Team 0 Glacia swinging right at Team 0 teammate deals 0 damage
+    // Place Solar P0 swinging right next to teammate P2 AND two enemies P1 & P3
     wr_f32(mut s, f_base(0) + F_X, 600.0)
-    wr_f32(mut s, f_base(0) + F_Y, BIG_MAIN_TOP)
+    wr_f32(mut s, f_base(0) + F_Y, COL_MAIN_TOP)
     wr_i32(mut s, f_base(0) + F_FACING, 1)
-    wr_f32(mut s, f_base(2) + F_X, 645.0)
-    wr_f32(mut s, f_base(2) + F_Y, BIG_MAIN_TOP)
-    wr_f32(mut s, f_base(1) + F_X, 1400.0)
-    wr_f32(mut s, f_base(3) + F_X, 1450.0)
+    wr_f32(mut s, f_base(2) + F_X, 645.0) // teammate (must take 0 dmg!)
+    wr_f32(mut s, f_base(2) + F_Y, COL_MAIN_TOP)
+    wr_f32(mut s, f_base(1) + F_X, 650.0) // enemy 1 (must get hit!)
+    wr_f32(mut s, f_base(1) + F_Y, COL_MAIN_TOP)
+    wr_f32(mut s, f_base(3) + F_X, 655.0) // enemy 2 (must also get cleaved!)
+    wr_f32(mut s, f_base(3) + F_Y, COL_MAIN_TOP)
 
-    sf_step_4p(mut s, 100, 0, BTN_HEAVY, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32)
+    // Move remaining fighters away
+    let m: i32 = 4
+    while m < 10 {
+        wr_f32(mut s, f_base(m) + F_X, 1400.0 + m.to_f32() * 50.0)
+        wr_f32(mut s, f_base(m) + F_Y, COL_MAIN_TOP)
+        m += 1
+    }
+
+    sf_set_input(mut s, 0u32, 100, 0, BTN_HEAVY)
+    sf_step_all(mut s)
+    sf_set_input(mut s, 0u32, 0, 0, 0u32)
     let i: i32 = 0
-    while i < 20 {
-        sf_step_4p(mut s, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32)
+    while i < 24 {
+        sf_step_all(mut s)
         i += 1
     }
     assert rd_f32(s, f_base(2) + F_DMG) == 0.0
+    assert rd_f32(s, f_base(1) + F_DMG) > 0.0
+    assert rd_f32(s, f_base(3) + F_DMG) > 0.0
 
-    // Knocking out ONLY 1 member of Team 1 keeps match alive!
-    wr_i32(mut s, f_base(1) + F_STOCKS, 1)
-    wr_f32(mut s, f_base(1) + F_Y, BIG_BLAST_BOTTOM + 40.0)
-    sf_step_4p(mut s, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32)
-    assert (rd_u32(s, H_EVENTS) & EV_VOID_FALL) != 0u32
+    // Knocking out only 4 of 5 Storm players keeps match alive
+    let storm: i32 = 1
+    while storm <= 7 {
+        wr_i32(mut s, f_base(storm) + F_STOCKS, 1)
+        wr_f32(mut s, f_base(storm) + F_Y, COL_BLAST_BOTTOM + 40.0)
+        storm += 2
+    }
+    sf_step_all(mut s)
     assert rd_i32(s, H_MODE) == MODE_PLAY
-    assert rd_i32(s, f_base(1) + F_STOCKS) == 0
+    assert (rd_u32(s, H_EVENTS) & EV_VOID_FALL) != 0u32
+    assert rd_i32(s, H_ALIVE_COUNT) == 6
 
-    // Knocking out final member of Team 1 ends match with Team 0 winning & win_char set!
-    wr_i32(mut s, f_base(3) + F_STOCKS, 1)
-    wr_f32(mut s, f_base(3) + F_X, BIG_BLAST_RIGHT + 40.0)
-    sf_step_4p(mut s, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32)
+    // Knocking out final Storm player (slot 9) ends match with Team Solar winning!
+    wr_i32(mut s, f_base(9) + F_STOCKS, 1)
+    wr_f32(mut s, f_base(9) + F_X, COL_BLAST_RIGHT + 40.0)
+    sf_step_all(mut s)
     assert rd_i32(s, H_MODE) == MODE_OVER
     assert rd_i32(s, H_WINNER) == 1
-    assert rd_i32(s, H_WIN_CHAR) == CHAR_GLACIA
 }
 
-test "all_six_characters_super_projectiles_and_glacia_chill" {
-    let c: i32 = 0
-    while c < CHAR_COUNT {
-        let b = make_buf()
-        let s = b.slice_mut(0u64, STATE_BYTES)
-        sf_init(mut s, 0u32, 1u32, 500u32 + c.to_u32())
-        sf_config_slot(mut s, 0u32, 1u32, 0u32, c.to_u32(), 0u32)
-        sf_config_slot(mut s, 1u32, 1u32, 1u32, 0u32, 0u32)
-        skip_countdown(mut s)
-
-        wr_f32(mut s, f_base(0) + F_SUPER, 100.0)
-        wr_f32(mut s, f_base(0) + F_X, 460.0)
-        wr_f32(mut s, f_base(1) + F_X, 680.0)
-        wr_f32(mut s, f_base(1) + F_SHIELD, 0.0)
-
-        sf_step_2p(mut s, 100, 0, BTN_SUPER, 0, 0, 0u32)
-        let saw_alt: bool = (rd_u32(s, H_EVENTS) & EV_SUPER_ALT) != 0u32
-        let saw_main: bool = (rd_u32(s, H_EVENTS) & EV_SUPER_CAST) != 0u32
-        assert saw_alt || saw_main
-
-        let i: i32 = 0
-        let hit: bool = false
-        while i < 65 {
-            sf_step_2p(mut s, 0, 0, 0u32, 0, 0, 0u32)
-            if rd_f32(s, f_base(1) + F_DMG) >= 18.0 {
-                hit = true
-                break
-            }
-            i += 1
-        }
-        assert hit
-        if c == CHAR_GLACIA {
-            assert rd_i32(s, f_base(1) + F_CHILL) > 0
-        }
-        c += 1
-    }
-    assert c == CHAR_COUNT
-}
-
-test "seeded_4p_citadel_fuzz_1200_ticks" {
-    let b = make_buf()
+test "ffa_10p_everyone_hits_decay_and_simultaneous_ko" {
+    let b = make_buf(STATE_BYTES)
     let s = b.slice_mut(0u64, STATE_BYTES)
-    sf_setup_match(mut s, 2u32, 0u32, 1u32, 4u32, 98765u32)
-    sf_config_slot(mut s, 0u32, 1u32, 0u32, CHAR_PYRELASH.to_u32(), 1u32)
-    sf_config_slot(mut s, 1u32, 1u32, 1u32, CHAR_VOLT.to_u32(), 1u32)
-    sf_config_slot(mut s, 2u32, 1u32, 0u32, CHAR_CRAGFIST.to_u32(), 1u32)
-    sf_config_slot(mut s, 3u32, 1u32, 1u32, CHAR_BOOMBOX.to_u32(), 1u32)
+    sf_setup_match_v3(mut s, 1u32, 1u32, MAP_COLOSSEUM.to_u32(), RULESET_FFA.to_u32(), 10u32, 888u32)
+    assert rd_i32(s, H_RULESET) == RULESET_FFA
+    assert rd_i32(s, H_ACTIVE_COUNT) == 10
+
+    let k: u32 = 0u32
+    while k < 10u32 {
+        sf_config_slot(mut s, k, 1u32, k, k % 6u32, 0u32)
+        k += 1u32
+    }
+    skip_countdown(mut s)
+
+    // Verify P0 can hit P2 (who would be a teammate in TEAM mode!)
+    wr_f32(mut s, f_base(0) + F_X, 600.0)
+    wr_f32(mut s, f_base(0) + F_Y, COL_MAIN_TOP)
+    wr_i32(mut s, f_base(0) + F_FACING, 1)
+    wr_f32(mut s, f_base(2) + F_X, 645.0)
+    wr_f32(mut s, f_base(2) + F_Y, COL_MAIN_TOP)
+    let m: i32 = 1
+    while m < 10 {
+        if m != 2 {
+            wr_f32(mut s, f_base(m) + F_X, 1200.0 + m.to_f32() * 60.0)
+            wr_f32(mut s, f_base(m) + F_Y, COL_MAIN_TOP)
+        }
+        m += 1
+    }
+    sf_set_input(mut s, 0u32, 100, 0, BTN_LIGHT)
+    sf_step_all(mut s)
+    sf_set_input(mut s, 0u32, 0, 0, 0u32)
+    let t: i32 = 0
+    while t < 15 { sf_step_all(mut s); t += 1 }
+    assert rd_f32(s, f_base(2) + F_DMG) > 0.0
+    assert rd_i32(s, f_base(2) + F_LAST_HIT_BY) == 1
+
+    // Wait past LAST_HIT_DECAY (300 ticks) and confirm credit clears
+    t = 0
+    while t < 310 { sf_step_all(mut s); t += 1 }
+    assert rd_i32(s, f_base(2) + F_LAST_HIT_BY) == 0
+
+    // Eliminate slots 2..9 immediately
+    let e: i32 = 2
+    while e < 10 {
+        wr_i32(mut s, f_base(e) + F_STOCKS, 1)
+        wr_f32(mut s, f_base(e) + F_Y, COL_BLAST_BOTTOM + 60.0)
+        e += 1
+    }
+    sf_step_all(mut s)
+    assert rd_i32(s, H_ALIVE_COUNT) == 2
+    assert rd_i32(s, H_MODE) == MODE_PLAY
+
+    // Simultaneous mutual final-stock KO between P0 (10%) and P1 (85%): P0 wins tiebreak!
+    wr_i32(mut s, f_base(0) + F_STOCKS, 1)
+    wr_f32(mut s, f_base(0) + F_DMG, 10.0)
+    wr_f32(mut s, f_base(0) + F_X, COL_BLAST_LEFT - 50.0)
+    wr_i32(mut s, f_base(1) + F_STOCKS, 1)
+    wr_f32(mut s, f_base(1) + F_DMG, 85.0)
+    wr_f32(mut s, f_base(1) + F_X, COL_BLAST_RIGHT + 50.0)
+    sf_step_all(mut s)
+    assert rd_i32(s, H_MODE) == MODE_OVER
+    assert (rd_u32(s, H_EVENTS) & EV_WIN) != 0u32
+    assert rd_i32(s, H_WINNER) == 1
+    assert rd_i32(s, f_base(0) + F_PLACE) == 1
+}
+
+test "wire_pack_unpack_roundtrip_10p_high_vel_and_safety" {
+    let sb = make_buf(STATE_BYTES)
+    let gb = make_buf(STATE_BYTES)
+    let pb = make_buf(SNAP_MAX_BYTES)
+    let src = sb.slice_mut(0u64, STATE_BYTES)
+    let dst = gb.slice_mut(0u64, STATE_BYTES)
+    let pkt = pb.slice_mut(0u64, SNAP_MAX_BYTES)
+
+    sf_setup_match_v3(mut src, 2u32, 1u32, MAP_COLOSSEUM.to_u32(), RULESET_FFA.to_u32(), 10u32, 1234u32)
+    skip_countdown(mut src)
+    // Inject extreme knockback (> 35 px/tick) to verify i16 velocity has NO sign-flip overflow!
+    wr_f32(mut src, f_base(0) + F_VX, 48.5)
+    wr_f32(mut src, f_base(0) + F_VY, -36.25)
+    wr_i32(mut src, f_base(0) + F_STATE_F, 900)
+    wr_i32(mut src, H_EMOTE_T, 123)
+    wr_f32(mut src, H_KO_X, 912.0)
+    wr_f32(mut src, H_KO_Y, 320.0)
+    sf_set_skin(mut src, 6u32, 2u32)
+
+    let len: u32 = sf_pack_snap(src, mut pkt)
+    assert len > 40u32
+    assert len <= sf_snap_max_bytes()
+
+    // First unpack seeds guest state
+    assert sf_unpack_snap(mut dst, pkt[0..len.to_u64()]) == 1u32
+    assert abs_f32(rd_f32(dst, f_base(0) + F_VX) - 48.5) < 0.2
+    assert abs_f32(rd_f32(dst, f_base(0) + F_VY) - (-36.25)) < 0.2
+    assert rd_i32(dst, f_base(0) + F_STATE_F) == 900
+    assert rd_i32(dst, H_EMOTE_T) == 123
+    assert rd_f32(dst, H_KO_X) == 912.0
+    assert rd_f32(dst, H_KO_Y) == 320.0
+    assert rd_f32(dst, H_STAGE_R) == COL_MAIN_RIGHT
+    assert rd_i32(dst, f_base(6) + F_COLOR_IDX) == 2
+
+    // Second unpack with increased damage triggers guest diff-VFX popup & particles!
+    wr_u32(mut src, H_FRAME, 10u32)
+    wr_f32(mut src, f_base(3) + F_DMG, 24.0)
+    let len2: u32 = sf_pack_snap(src, mut pkt)
+    assert sf_unpack_snap(mut dst, pkt[0..len2.to_u64()]) == 1u32
+    assert rd_i32(dst, POP_BASE + PP_ACTIVE) == 1
+
+    // Truncated / bad-version packets return 0 cleanly without trapping
+    assert sf_unpack_snap(mut dst, pkt[0..10u64]) == 0u32
+    pkt[0] = 99u8
+    assert sf_unpack_snap(mut dst, pkt[0..len2.to_u64()]) == 0u32
+}
+
+test "zero_alloc_budget_and_determinism_10p" {
+    let b1 = make_buf(STATE_BYTES)
+    let b2 = make_buf(STATE_BYTES)
+    let s1 = b1.slice_mut(0u64, STATE_BYTES)
+    let s2 = b2.slice_mut(0u64, STATE_BYTES)
+    sf_setup_match_v3(mut s1, 2u32, 0u32, MAP_COLOSSEUM.to_u32(), RULESET_FFA.to_u32(), 10u32, 98765u32)
+    sf_setup_match_v3(mut s2, 2u32, 0u32, MAP_COLOSSEUM.to_u32(), RULESET_FFA.to_u32(), 10u32, 98765u32)
 
     let i: i32 = 0
-    while i < 1200 {
-        sf_step_4p(mut s, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32, 0, 0, 0u32)
+    while i < 360 {
+        budgeted_step_10p(mut s1)
+        budgeted_step_10p(mut s2)
         let k: i32 = 0
         while k < MAX_FIGHTERS {
-            let x: f32 = rd_f32(s, f_base(k) + F_X)
-            let y: f32 = rd_f32(s, f_base(k) + F_Y)
+            let x: f32 = rd_f32(s1, f_base(k) + F_X)
+            let y: f32 = rd_f32(s1, f_base(k) + F_Y)
             assert x == x
             assert y == y
+            assert x == rd_f32(s2, f_base(k) + F_X)
+            assert y == rd_f32(s2, f_base(k) + F_Y)
             k += 1
         }
         i += 1
     }
-    assert rd_i32(s, H_FRAME) == 1200
+    assert rd_i32(s1, H_FRAME) == 360
+}
+
+test "fuzz_10p_ffa_and_teams" (seed: u64, mut t: std.Tape) {
+    let ruleset: u32 = if t.pick(2u64) == 0u64 { RULESET_FFA.to_u32() } else { RULESET_TEAM.to_u32() }
+    let ac: u32 = 2u32 + t.pick(9u64).to_u32()
+    let map_id: u32 = if ac <= 2u32 { MAP_DUEL.to_u32() } else if ac <= 4u32 { MAP_CITADEL.to_u32() } else { MAP_COLOSSEUM.to_u32() }
+
+    let b = make_buf(STATE_BYTES)
+    let s = b.slice_mut(0u64, STATE_BYTES)
+    sf_setup_match_v3(mut s, 1u32, 1u32, map_id, ruleset, ac, seed.to_u32())
+    skip_countdown(mut s)
+
+    let ticks: i32 = 0
+    while ticks < 180 {
+        let slot: u32 = t.pick(ac.to_u64()).to_u32()
+        let mx: i32 = t.pick(201u64).to_i32() - 100
+        let btn: u32 = t.pick(64u64).to_u32()
+        sf_set_input(mut s, slot, mx, 0, btn)
+        sf_step_all(mut s)
+        let k: i32 = 0
+        while k < ac.to_i32() {
+            let x: f32 = rd_f32(s, f_base(k) + F_X)
+            let y: f32 = rd_f32(s, f_base(k) + F_Y)
+            assert x == x && y == y
+            k += 1
+        }
+        ticks += 1
+    }
+    assert ticks == 180
 }

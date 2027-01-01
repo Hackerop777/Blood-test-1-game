@@ -1,8 +1,8 @@
 namespace skyforge
 
 // ---------------------------------------------------------------------------
-// Finite-State-Machine AI for CPU bots (supports 1v1 Duel & 4P 2v2 Teams!)
-// Returns (move_x: -100..100, move_y: -100..100, buttons: u32)
+// Finite-State-Machine AI for CPU bots (v3: 1v1, 2v2..5v5 Teams & 3-10P FFA)
+// Uses typed arena_spec, shared is_enemy helper, and O(N) anti-clump scoring.
 // ---------------------------------------------------------------------------
 
 pub const AI_IDLE: i32 = 0
@@ -12,22 +12,24 @@ pub const AI_DEFEND: i32 = 3
 pub const AI_RECOVER: i32 = 4
 pub const AI_RETREAT: i32 = 5
 
-priv fn incoming_projectile_near(s: [u8], me_idx: i32, my_team: i32, mx: f32, my: f32) -> bool {
+priv fn incoming_projectile_near(s: [u8], ruleset: i32, me_idx: i32, my_team: i32, mx: f32, my: f32) -> bool {
     let i: u64 = 0u64
     while i < PROJ_COUNT {
         let b: u64 = PROJ_BASE + i * PROJ_STRIDE
         let kind: i32 = rd_i32(s, b + PR_KIND)
         if kind != 0 {
             let owner_idx: i32 = rd_i32(s, b + PR_OWNER) - 1
-            let same_team: bool = owner_idx == me_idx || (owner_idx >= 0 && owner_idx < MAX_FIGHTERS && rd_i32(s, f_base(owner_idx) + F_TEAM) == my_team)
-            if !same_team {
-                let px: f32 = rd_f32(s, b + PR_X)
-                let py: f32 = rd_f32(s, b + PR_Y)
-                let vx: f32 = rd_f32(s, b + PR_VX)
-                let dx: f32 = mx - px
-                let dy: f32 = abs_f32(my - 34.0 - py)
-                if dy < 105.0 && abs_f32(dx) < 220.0 && ((vx > 0.0 && dx > 0.0) || (vx < 0.0 && dx < 0.0)) {
-                    return true
+            if owner_idx >= 0 && owner_idx < MAX_FIGHTERS {
+                let owner_team: i32 = rd_i32(s, f_base(owner_idx) + F_TEAM)
+                if is_enemy(ruleset, owner_idx, me_idx, owner_team, my_team) {
+                    let px: f32 = rd_f32(s, b + PR_X)
+                    let py: f32 = rd_f32(s, b + PR_Y)
+                    let vx: f32 = rd_f32(s, b + PR_VX)
+                    let dx: f32 = mx - px
+                    let dy: f32 = abs_f32(my - 34.0 - py)
+                    if dy < 105.0 && abs_f32(dx) < 220.0 && ((vx > 0.0 && dx > 0.0) || (vx < 0.0 && dx < 0.0)) {
+                        return true
+                    }
                 }
             }
         }
@@ -36,19 +38,25 @@ priv fn incoming_projectile_near(s: [u8], me_idx: i32, my_team: i32, mx: f32, my
     false
 }
 
-priv fn pick_target(s: [u8], me_idx: i32, my_team: i32, x: f32, y: f32) -> i32 {
+// Compute anti-clump crowd count in one O(10) pass so FFA bots spread naturally
+priv fn pick_target(s: [u8], ruleset: i32, me_idx: i32, my_team: i32, x: f32, y: f32, crowd: [i32; 10]) -> i32 {
     let best: i32 = -1
-    let best_d: f32 = 999999.0
+    let best_score: f32 = 999999999.0
     let k: i32 = 0
     while k < MAX_FIGHTERS {
-        if k != me_idx {
-            let kb: u64 = f_base(k)
-            if rd_i32(s, kb + F_ACTIVE) != 0 && rd_i32(s, kb + F_TEAM) != my_team && rd_i32(s, kb + F_STOCKS) > 0 && rd_i32(s, kb + F_STATE) != ST_RESPAWN {
+        let kb: u64 = f_base(k)
+        if rd_i32(s, kb + F_ACTIVE) != 0 && rd_i32(s, kb + F_STOCKS) > 0 && rd_i32(s, kb + F_STATE) != ST_RESPAWN {
+            let kt: i32 = rd_i32(s, kb + F_TEAM)
+            if is_enemy(ruleset, me_idx, k, my_team, kt) {
                 let dx: f32 = rd_f32(s, kb + F_X) - x
                 let dy: f32 = rd_f32(s, kb + F_Y) - y
-                let d: f32 = dx * dx + dy * dy
-                if d < best_d {
-                    best_d = d
+                let d2: f32 = dx * dx + dy * dy
+                let dmg: f32 = rd_f32(s, kb + F_DMG)
+                // Prefer closer and higher-damage targets; penalize crowded targets in large matches
+                let pen: f32 = crowd[k.to_u64()].to_f32() * 90000.0
+                let score: f32 = d2 + pen - dmg * 900.0
+                if score < best_score {
+                    best_score = score
                     best = k
                 }
             }
@@ -58,9 +66,10 @@ priv fn pick_target(s: [u8], me_idx: i32, my_team: i32, x: f32, y: f32) -> i32 {
     best
 }
 
-pub fn ai_decide(mut s: [u8], me_idx: i32, diff: i32) -> (i32, i32, u32) {
+pub fn ai_decide(mut s: [u8], me_idx: i32, diff: i32, crowd: [i32; 10]) -> (i32, i32, u32) {
     let me: u64 = f_base(me_idx)
     let my_team: i32 = rd_i32(s, me + F_TEAM)
+    let ruleset: i32 = rd_i32(s, H_RULESET)
 
     let x: f32 = rd_f32(s, me + F_X)
     let y: f32 = rd_f32(s, me + F_Y)
@@ -72,9 +81,10 @@ pub fn ai_decide(mut s: [u8], me_idx: i32, diff: i32) -> (i32, i32, u32) {
     let dodge_cd: i32 = rd_i32(s, me + F_DODGE_CD)
     let st: i32 = rd_i32(s, me + F_STATE)
 
-    let stage_l: f32 = rd_f32(s, H_STAGE_L)
-    let stage_r: f32 = rd_f32(s, H_STAGE_R)
-    let stage_t: f32 = rd_f32(s, H_STAGE_T)
+    let spec: ArenaSpec = arena_spec(arena_from_i32(rd_i32(s, H_MAP)))
+    let stage_l: f32 = spec.stage_l
+    let stage_r: f32 = spec.stage_r
+    let stage_t: f32 = spec.stage_t
     let stage_cx: f32 = (stage_l + stage_r) * 0.5
 
     let move_x: i32 = 0
@@ -98,7 +108,7 @@ pub fn ai_decide(mut s: [u8], me_idx: i32, diff: i32) -> (i32, i32, u32) {
         return (move_x, move_y, btn)
     }
 
-    let tgt_idx: i32 = pick_target(s, me_idx, my_team, x, y)
+    let tgt_idx: i32 = pick_target(s, ruleset, me_idx, my_team, x, y, crowd)
     if tgt_idx < 0 {
         return (0, 0, 0u32)
     }
@@ -120,7 +130,7 @@ pub fn ai_decide(mut s: [u8], me_idx: i32, diff: i32) -> (i32, i32, u32) {
     let dir: i32 = if dx >= 0.0 { 100 } else { -100 }
 
     // Priority 2: Reactive defense against incoming enemy projectile or close swing
-    let threat_proj: bool = incoming_projectile_near(s, me_idx, my_team, x, y)
+    let threat_proj: bool = incoming_projectile_near(s, ruleset, me_idx, my_team, x, y)
     let opp_swinging: bool = (ost == ST_LIGHT || ost == ST_HEAVY || ost == ST_SUPER) && adx < 126.0 && ady < 86.0
     if (threat_proj || opp_swinging) && st != ST_HITSTUN && st != ST_GUARD_BREAK {
         let roll: u32 = rng_next(mut s) % 100u32

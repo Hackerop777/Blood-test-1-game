@@ -47,6 +47,12 @@
             <span class="stock-pip"></span><span class="stock-pip"></span><span class="stock-pip"></span>
           </div>
         </div>
+        <!-- 6-10P Team Solar Summary Bar -->
+        <div class="team-sum-pill t0" id="team-sum-0" hidden>
+          <span class="ts-lbl">SOLAR</span>
+          <span class="ts-val" id="team-stocks-0">15</span>
+          <span class="ts-sub" id="team-alive-0">5/5</span>
+        </div>
       </section>
 
       <!-- Center Match Controls -->
@@ -92,7 +98,7 @@
         </div>
       </div>
 
-      <!-- Team Storm (Slots 1 & 3) -->
+      <!-- Team Storm (Slots 1 & 3) / FFA Alive Counter -->
       <section class="team-hud team-1" aria-label="Team Storm status">
         <div class="fighter-card p2" id="card-1">
           <div class="card-info">
@@ -120,13 +126,24 @@
           <span class="mini-dmg" id="dmg-3">0%</span>
           <span class="mini-name" id="name-3">BOOMBOX</span>
         </div>
+        <!-- 6-10P Team Storm Summary Bar -->
+        <div class="team-sum-pill t1" id="team-sum-1" hidden>
+          <span class="ts-sub" id="team-alive-1">5/5</span>
+          <span class="ts-val" id="team-stocks-1">15</span>
+          <span class="ts-lbl">STORM</span>
+        </div>
+        <!-- FFA Alive Counter Pill -->
+        <div class="ffa-alive-pill" id="ffa-alive-pill" hidden>
+          <span class="ffa-lbl">ALIVE</span>
+          <strong class="ffa-val" id="ffa-alive-val">10/10</strong>
+        </div>
       </section>
     </header>
 
     <!-- Title / Setup Overlay -->
     <main class="overlay overlay-title" id="overlay-title" aria-labelledby="game-title">
       <div class="title-panel title-panel-v2">
-        <div class="engine-pill">BLOOD v2 → WASM • 6 FIGHTERS • 2v2</div>
+        <div class="engine-pill">BLOOD v3 → WASM • 6 HEROES • UP TO 10P</div>
         <h1 id="game-title" class="game-title title-compact">
           <span class="title-sky">SKYFORGE</span>
           <span class="title-clash">CLASH</span>
@@ -169,14 +186,28 @@
 
         <!-- Mode Tabs -->
         <div class="mode-tabs" role="tablist" aria-label="Game mode">
-          <button type="button" class="mode-tab active" data-playmode="cpu" role="tab" aria-selected="true">1v1 CPU</button>
-          <button type="button" class="mode-tab" data-playmode="team_cpu" role="tab" aria-selected="false">2v2 CPU</button>
+          <button type="button" class="mode-tab active" data-playmode="cpu" role="tab" aria-selected="true">TEAMS</button>
+          <button type="button" class="mode-tab" data-playmode="ffa_cpu" role="tab" aria-selected="false">SOLO FFA</button>
           <button type="button" class="mode-tab" data-playmode="online" role="tab" aria-selected="false">ONLINE</button>
           <button type="button" class="mode-tab" data-playmode="local" role="tab" aria-selected="false">LOCAL 2P</button>
         </div>
 
-        <!-- 1v1 / 2v2 CPU pane -->
+        <!-- Team / FFA CPU pane -->
         <div class="mode-pane" id="pane-cpu">
+          <div class="size-pills" id="team-size-group" role="group" aria-label="Team size">
+            <button type="button" class="pill-btn active" data-count="2">1v1</button>
+            <button type="button" class="pill-btn" data-count="4">2v2</button>
+            <button type="button" class="pill-btn" data-count="6">3v3</button>
+            <button type="button" class="pill-btn" data-count="8">4v4</button>
+            <button type="button" class="pill-btn" data-count="10">5v5</button>
+          </div>
+          <div class="size-pills" id="ffa-size-group" role="group" aria-label="FFA player count" hidden>
+            <button type="button" class="pill-btn" data-count="3">3P</button>
+            <button type="button" class="pill-btn" data-count="4">4P</button>
+            <button type="button" class="pill-btn active" data-count="6">6P</button>
+            <button type="button" class="pill-btn" data-count="8">8P</button>
+            <button type="button" class="pill-btn" data-count="10">10P</button>
+          </div>
           <div class="diff-group" role="group" aria-label="CPU difficulty">
             <button type="button" class="diff-btn" data-diff="0" aria-pressed="false">Easy</button>
             <button type="button" class="diff-btn active" data-diff="1" aria-pressed="true">Normal</button>
@@ -190,9 +221,13 @@
 
         <!-- ONLINE Room Code pane -->
         <div class="mode-pane" id="pane-online" hidden>
-          <div class="diff-group" id="room-size-group" role="group" aria-label="Room size">
-            <button type="button" class="diff-btn active" data-size="2" aria-pressed="true">1v1 Room</button>
-            <button type="button" class="diff-btn" data-size="4" aria-pressed="false">2v2 (4P Big Map)</button>
+          <div class="size-pills" id="room-size-group" role="group" aria-label="Room preset">
+            <button type="button" class="pill-btn active" data-preset="team:2">1v1</button>
+            <button type="button" class="pill-btn" data-preset="team:4">2v2</button>
+            <button type="button" class="pill-btn" data-preset="team:6">3v3</button>
+            <button type="button" class="pill-btn" data-preset="team:8">4v4</button>
+            <button type="button" class="pill-btn" data-preset="team:10">5v5</button>
+            <button type="button" class="pill-btn pill-ffa" data-preset="ffa:10">FFA 3–10</button>
           </div>
           <button type="button" class="cta-btn cta-online" id="btn-create-room">CREATE ROOM</button>
           <div class="join-divider"><span>OR JOIN WITH CODE</span></div>
@@ -270,6 +305,7 @@
             <span><small>KOs</small> <strong id="over-kos">3</strong></span>
           </div>
         </div>
+        <div class="over-podium" id="over-podium" hidden></div>
         <div class="over-btn-row">
           <button type="button" class="cta-btn over-cta" id="btn-rematch">REMATCH</button>
           <button type="button" class="sec-btn ghost over-sec" id="btn-over-title">TITLE</button>

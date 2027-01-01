@@ -1,7 +1,8 @@
 namespace skyforge
 
 // ---------------------------------------------------------------------------
-// Particles, afterimages, and floating damage popups (stored in flat buffer)
+// Particles, afterimages, and floating damage popups (O(1) ring-buffer pools!)
+// Eliminates O(N) linear scans during chaotic 10-player super clashes.
 // ---------------------------------------------------------------------------
 
 pub fn clear_vfx(mut s: [u8]) {
@@ -25,28 +26,19 @@ pub fn clear_vfx(mut s: [u8]) {
         wr_i32(mut s, POP_BASE + i * POP_STRIDE + PP_ACTIVE, 0)
         i += 1u64
     }
+    wr_u32(mut s, H_PART_CUR, 0u32)
+    wr_u32(mut s, H_AFT_CUR, 0u32)
+    wr_u32(mut s, H_POP_CUR, 0u32)
+    wr_u32(mut s, H_PROJ_CUR, 0u32)
 }
 
+@inline @overflow(wrap)
 pub fn spawn_particle(mut s: [u8], kind: i32, x: f32, y: f32, vx: f32, vy: f32, size: f32) {
-    let slot: u64 = PART_COUNT
-    let min_life: f32 = 2.0
-    let fallback: u64 = 0u64
-    let i: u64 = 0u64
-    while i < PART_COUNT {
-        let base: u64 = PART_BASE + i * PART_STRIDE
-        if rd_i32(s, base + PT_ACTIVE) == 0 {
-            slot = i
-            break
-        }
-        let lf: f32 = rd_f32(s, base + PT_LIFE)
-        if lf < min_life {
-            min_life = lf
-            fallback = i
-        }
-        i += 1u64
-    }
-    if slot == PART_COUNT { slot = fallback }
-    let b: u64 = PART_BASE + slot * PART_STRIDE
+    let cur: u64 = rd_u32(s, H_PART_CUR).to_u64() % PART_COUNT
+    let next: u32 = ((cur + 1u64) % PART_COUNT).to_u32()
+    wr_u32(mut s, H_PART_CUR, next)
+
+    let b: u64 = PART_BASE + cur * PART_STRIDE
     wr_i32(mut s, b + PT_ACTIVE, 1)
     wr_i32(mut s, b + PT_KIND, kind)
     wr_f32(mut s, b + PT_X, x)
@@ -79,24 +71,12 @@ pub fn spawn_dust(mut s: [u8], x: f32, y: f32, count: i32) {
     }
 }
 
+@inline @overflow(wrap)
 pub fn spawn_afterimage(mut s: [u8], owner: i32, x: f32, y: f32, facing: i32) {
-    let slot: u64 = 0u64
-    let min_a: f32 = 2.0
-    let i: u64 = 0u64
-    while i < AFT_COUNT {
-        let b: u64 = AFT_BASE + i * AFT_STRIDE
-        if rd_i32(s, b + AF_ACTIVE) == 0 {
-            slot = i
-            break
-        }
-        let a: f32 = rd_f32(s, b + AF_ALPHA)
-        if a < min_a {
-            min_a = a
-            slot = i
-        }
-        i += 1u64
-    }
-    let b: u64 = AFT_BASE + slot * AFT_STRIDE
+    let cur: u64 = rd_u32(s, H_AFT_CUR).to_u64() % AFT_COUNT
+    wr_u32(mut s, H_AFT_CUR, ((cur + 1u64) % AFT_COUNT).to_u32())
+
+    let b: u64 = AFT_BASE + cur * AFT_STRIDE
     wr_i32(mut s, b + AF_ACTIVE, 1)
     wr_i32(mut s, b + AF_CHAR, owner)
     wr_f32(mut s, b + AF_X, x)
@@ -105,29 +85,17 @@ pub fn spawn_afterimage(mut s: [u8], owner: i32, x: f32, y: f32, facing: i32) {
     wr_i32(mut s, b + AF_FACE, facing)
 }
 
-pub fn spawn_popup(mut s: [u8], x: f32, y: f32, dmg: i32, owner: i32) {
-    let slot: u64 = 0u64
-    let min_l: f32 = 2.0
-    let i: u64 = 0u64
-    while i < POP_COUNT {
-        let b: u64 = POP_BASE + i * POP_STRIDE
-        if rd_i32(s, b + PP_ACTIVE) == 0 {
-            slot = i
-            break
-        }
-        let l: f32 = rd_f32(s, b + PP_LIFE)
-        if l < min_l {
-            min_l = l
-            slot = i
-        }
-        i += 1u64
-    }
-    let b: u64 = POP_BASE + slot * POP_STRIDE
+@inline @overflow(wrap)
+pub fn spawn_popup(mut s: [u8], x: f32, y: f32, dmg: i32, color_tag: i32) {
+    let cur: u64 = rd_u32(s, H_POP_CUR).to_u64() % POP_COUNT
+    wr_u32(mut s, H_POP_CUR, ((cur + 1u64) % POP_COUNT).to_u32())
+
+    let b: u64 = POP_BASE + cur * POP_STRIDE
     wr_i32(mut s, b + PP_ACTIVE, 1)
     wr_f32(mut s, b + PP_X, x + rng_range(mut s, -12.0, 12.0))
     wr_f32(mut s, b + PP_Y, y - 48.0)
     wr_i32(mut s, b + PP_VAL, dmg)
-    wr_i32(mut s, b + PP_TEAM, owner)
+    wr_i32(mut s, b + PP_TEAM, color_tag)
     wr_f32(mut s, b + PP_LIFE, 1.0)
 }
 
@@ -151,10 +119,10 @@ pub fn tick_vfx(mut s: [u8]) {
         let b: u64 = PART_BASE + i * PART_STRIDE
         if rd_i32(s, b + PT_ACTIVE) != 0 {
             let kind: i32 = rd_i32(s, b + PT_KIND)
-            let x: f32 = rd_f32(s, b + PT_X) + rd_f32(s, b + PT_VX)
-            let y: f32 = rd_f32(s, b + PT_Y) + rd_f32(s, b + PT_VY)
             let vx: f32 = rd_f32(s, b + PT_VX)
             let vy: f32 = rd_f32(s, b + PT_VY)
+            let x: f32 = rd_f32(s, b + PT_X) + vx
+            let y: f32 = rd_f32(s, b + PT_Y) + vy
             let sz: f32 = rd_f32(s, b + PT_SIZE)
             let decay: f32 = 0.045
             if kind == PK_RING {
@@ -228,4 +196,37 @@ pub fn tick_vfx(mut s: [u8]) {
         }
         i += 1u64
     }
+}
+
+// Guest-side local VFX + smooth header decay between 20-30 Hz network snapshots
+pub fn tick_guest_vfx_and_fx(mut s: [u8]) {
+    let shk: f32 = rd_f32(s, H_SHAKE)
+    wr_f32(mut s, H_SHAKE, if shk < 0.25 { 0.0 } else { shk * 0.84 })
+    let kof: f32 = rd_f32(s, H_KO_FLASH)
+    wr_f32(mut s, H_KO_FLASH, max_f32(kof - 0.036, 0.0))
+    if rd_i32(s, H_MODE) == MODE_OVER {
+        wr_i32(mut s, H_EMOTE_T, rd_i32(s, H_EMOTE_T) + 1)
+    }
+
+    // Spawn lightweight local projectile trails (throttled when busy)
+    let ac: i32 = rd_i32(s, H_ACTIVE_COUNT)
+    let frame: i32 = rd_i32(s, H_FRAME)
+    let i: u64 = 0u64
+    while i < PROJ_COUNT {
+        let b: u64 = PROJ_BASE + i * PROJ_STRIDE
+        let kind: i32 = rd_i32(s, b + PR_KIND)
+        if kind != 0 && (ac < 6 || ((frame + i.to_i32()) % 2) == 0) {
+            let pk: i32 = if kind == 1 || kind == 4 { PK_FIRE }
+                else if kind == 2 { PK_BOLT }
+                else if kind == 3 { PK_ICE }
+                else if kind == 5 { PK_SONIC }
+                else { PK_STONE }
+            let x: f32 = rd_f32(s, b + PR_X)
+            let y: f32 = rd_f32(s, b + PR_Y)
+            let vx: f32 = rd_f32(s, b + PR_VX)
+            spawn_particle(mut s, pk, x + rng_range(mut s, -6.0, 6.0), y + rng_range(mut s, -6.0, 6.0), 0.0 - vx * 0.14, rng_range(mut s, -1.2, 1.2), if kind == 5 { 10.0 } else { 7.0 })
+        }
+        i += 1u64
+    }
+    tick_vfx(mut s)
 }

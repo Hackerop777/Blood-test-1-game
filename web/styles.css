@@ -105,6 +105,10 @@ button:focus-visible {
   max-width: 390px;
 }
 
+.fighter-card[hidden] {
+  display: none !important;
+}
+
 .fighter-card.p1 {
   justify-self: start;
   width: 100%;
@@ -192,9 +196,11 @@ button:focus-visible {
 
 .super-fill {
   height: 100%;
-  width: 25%;
+  width: 100%;
+  transform-origin: left center;
+  transform: scaleX(0.25);
   border-radius: inherit;
-  transition: width 80ms linear;
+  will-change: transform;
 }
 
 .p1 .super-fill {
@@ -202,7 +208,7 @@ button:focus-visible {
 }
 
 .p2 .super-fill {
-  margin-left: auto;
+  transform-origin: right center;
   background: linear-gradient(90deg, #7dd3fc, #06b6d4);
 }
 
@@ -218,8 +224,8 @@ button:focus-visible {
 }
 
 @keyframes pulse-ready {
-  from { filter: brightness(1); }
-  to { filter: brightness(1.38); }
+  from { opacity: 0.80; }
+  to { opacity: 1.0; }
 }
 
 .super-tag {
@@ -279,12 +285,14 @@ button:focus-visible {
 .shield-fill {
   height: 100%;
   width: 100%;
+  transform-origin: left center;
+  transform: scaleX(1);
   background: linear-gradient(90deg, #93c5fd, #e0f2fe);
-  transition: width 60ms linear;
+  will-change: transform;
 }
 
 .p2 .shield-fill {
-  margin-left: auto;
+  transform-origin: right center;
 }
 
 /* Center HUD controls */
@@ -1557,4 +1565,153 @@ body.touch-on.mode-play .touch-controls {
     transform: rotate(-90deg);
   }
 }
+
+/* ---------------- v3: 3v3/4v4/5v5, Solo FFA (3-10P), Podium & Mobile Blur Removal ---------------- */
+.size-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.size-pills[hidden] { display: none !important; }
+.pill-btn {
+  min-width: 48px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.pill-btn.active {
+  background: linear-gradient(135deg, #2563eb, #06b6d4);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(6, 182, 212, 0.35);
+}
+.pill-btn.pill-ffa.active {
+  background: linear-gradient(135deg, #f59e0b, #ef4444);
+  box-shadow: 0 3px 10px rgba(245, 158, 11, 0.38);
+}
+
+.team-sum-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 10px;
+  background: rgba(10, 16, 34, 0.86);
+  border: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.team-sum-pill[hidden] { display: none !important; }
+.team-sum-pill.t0 { border-left: 3px solid var(--p1); align-self: flex-start; }
+.team-sum-pill.t1 { border-right: 3px solid var(--p2); align-self: flex-end; }
+.ts-lbl { font-size: 0.62rem; font-weight: 900; letter-spacing: 0.1em; color: var(--muted); }
+.ts-val { font-size: 0.98rem; font-weight: 900; color: var(--text); }
+.ts-sub { font-size: 0.68rem; font-weight: 700; color: var(--p1-gold); }
+.team-sum-pill.t1 .ts-sub { color: var(--p2); }
+
+.ffa-alive-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 6px 14px;
+  border-radius: 12px;
+  background: rgba(10, 16, 34, 0.86);
+  border: 1px solid rgba(255, 209, 102, 0.42);
+  border-right: 3px solid var(--p1-gold);
+  align-self: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+.ffa-alive-pill[hidden] { display: none !important; }
+.ffa-lbl { font-size: 0.58rem; font-weight: 800; letter-spacing: 0.14em; color: var(--muted); }
+.ffa-val { font-size: 1.15rem; font-weight: 900; color: var(--p1-gold); }
+
+.lobby-card {
+  width: min(94vw, 460px);
+  max-height: calc(100dvh - 28px - var(--safe-t) - var(--safe-b));
+  overflow-y: auto;
+  padding: 18px 20px;
+  gap: 11px;
+}
+.lobby-roster {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  max-height: 34vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+}
+.roster-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+.roster-dot {
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.roster-info { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roster-info small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.over-podium {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.over-podium[hidden] { display: none !important; }
+.podium-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.podium-chip.p1 { border-color: #ffd166; color: #ffd166; }
+.podium-chip.p2 { border-color: #cbd5e1; color: #e2e8f0; }
+.podium-chip.p3 { border-color: #fb923c; color: #fdba74; }
+
+/* Kill 12 live backdrop-filter blur passes over the 60 FPS canvas on mobile/touch GPUs! */
+@media (pointer: coarse) {
+  .pill-btn { min-height: 40px; min-width: 46px; }
+  .fighter-card,
+  .match-meta,
+  .icon-btn,
+  .joystick-base,
+  .tbtn,
+  .fs-chip {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: rgba(11, 17, 34, 0.88);
+  }
+}
+body.touch-on .fighter-card,
+body.touch-on .match-meta,
+body.touch-on .icon-btn,
+body.touch-on .joystick-base,
+body.touch-on .tbtn,
+body.touch-on .fs-chip {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.touch-on .fighter-card,
+body.touch-on .match-meta,
+body.touch-on .icon-btn {
+  background-color: rgba(11, 17, 34, 0.88);
+}
+
 

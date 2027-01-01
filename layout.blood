@@ -1,13 +1,18 @@
 namespace skyforge
 
 // ---------------------------------------------------------------------------
-// World & Arena Constants
-// MAP_DUEL (0): 1280 x 720 Sunstone Spire (1v1)
-// MAP_CITADEL (1): 1600 x 800 Sky Citadel (4-player 2v2 bigger platform)
+// World & Arena Constants (v3: 1v1, 2v2, 3v3, 4v4, 5v5 & 3-10P Solo FFA)
+// MAP_DUEL (0):      800 px deck  — Sunstone Spire (2P)
+// MAP_CITADEL (1):  1440 px deck  — Sky Citadel (3-4P)
+// MAP_COLOSSEUM (2): 1920 px deck — Titan Colosseum (5-10P)
 // ---------------------------------------------------------------------------
 
 pub const MAP_DUEL: i32 = 0
 pub const MAP_CITADEL: i32 = 1
+pub const MAP_COLOSSEUM: i32 = 2
+
+pub const RULESET_TEAM: i32 = 0
+pub const RULESET_FFA: i32 = 1
 
 pub const WORLD_W: f32 = 1280.0
 pub const WORLD_H: f32 = 720.0
@@ -18,11 +23,17 @@ pub const BLAST_RIGHT: f32 = 1500.0
 pub const BLAST_TOP: f32 = -240.0
 pub const BLAST_BOTTOM: f32 = 880.0
 
-// Blast zones for 4P CITADEL
+// Blast zones for CITADEL (3-4P)
 pub const BIG_BLAST_LEFT: f32 = -320.0
 pub const BIG_BLAST_RIGHT: f32 = 1920.0
 pub const BIG_BLAST_TOP: f32 = -300.0
 pub const BIG_BLAST_BOTTOM: f32 = 960.0
+
+// Blast zones for TITAN COLOSSEUM (5-10P)
+pub const COL_BLAST_LEFT: f32 = -380.0
+pub const COL_BLAST_RIGHT: f32 = 2300.0
+pub const COL_BLAST_TOP: f32 = -360.0
+pub const COL_BLAST_BOTTOM: f32 = 1000.0
 
 // Main deck DUEL ("Sunstone Spire")
 pub const MAIN_LEFT: f32 = 240.0
@@ -30,11 +41,17 @@ pub const MAIN_RIGHT: f32 = 1040.0
 pub const MAIN_TOP: f32 = 500.0
 pub const MAIN_THICK: f32 = 46.0
 
-// Main deck 4P CITADEL ("Sky Citadel" — 80% wider!)
+// Main deck CITADEL ("Sky Citadel")
 pub const BIG_MAIN_LEFT: f32 = 80.0
 pub const BIG_MAIN_RIGHT: f32 = 1520.0
 pub const BIG_MAIN_TOP: f32 = 520.0
 pub const BIG_MAIN_THICK: f32 = 56.0
+
+// Main deck TITAN COLOSSEUM (1,920 px wide — readable on phones, spacious for 10P!)
+pub const COL_MAIN_LEFT: f32 = 0.0
+pub const COL_MAIN_RIGHT: f32 = 1920.0
+pub const COL_MAIN_TOP: f32 = 540.0
+pub const COL_MAIN_THICK: f32 = 64.0
 
 // Soft platforms DUEL (3)
 pub const PLAT0_L: f32 = 290.0
@@ -49,7 +66,7 @@ pub const PLAT2_L: f32 = 530.0
 pub const PLAT2_R: f32 = 750.0
 pub const PLAT2_Y: f32 = 262.0
 
-// Soft platforms 4P CITADEL (5 spacious platforms for 2v2 teamplay)
+// Soft platforms CITADEL (5)
 pub const BPLAT0_L: f32 = 140.0
 pub const BPLAT0_R: f32 = 360.0
 pub const BPLAT0_Y: f32 = 395.0
@@ -70,22 +87,51 @@ pub const BPLAT4_L: f32 = 670.0
 pub const BPLAT4_R: f32 = 930.0
 pub const BPLAT4_Y: f32 = 220.0
 
+// Soft platforms TITAN COLOSSEUM (7 platforms in 3 vertical tiers)
+pub const CPLAT0_L: f32 = 90.0
+pub const CPLAT0_R: f32 = 330.0
+pub const CPLAT0_Y: f32 = 418.0
+
+pub const CPLAT1_L: f32 = 1590.0
+pub const CPLAT1_R: f32 = 1830.0
+pub const CPLAT1_Y: f32 = 418.0
+
+pub const CPLAT2_L: f32 = 410.0
+pub const CPLAT2_R: f32 = 650.0
+pub const CPLAT2_Y: f32 = 356.0
+
+pub const CPLAT3_L: f32 = 1270.0
+pub const CPLAT3_R: f32 = 1510.0
+pub const CPLAT3_Y: f32 = 356.0
+
+pub const CPLAT4_L: f32 = 820.0
+pub const CPLAT4_R: f32 = 1100.0
+pub const CPLAT4_Y: f32 = 310.0
+
+pub const CPLAT5_L: f32 = 520.0
+pub const CPLAT5_R: f32 = 760.0
+pub const CPLAT5_Y: f32 = 212.0
+
+pub const CPLAT6_L: f32 = 1160.0
+pub const CPLAT6_R: f32 = 1400.0
+pub const CPLAT6_Y: f32 = 212.0
+
 // Fighter hurtbox dimensions (x centered, y at feet)
 pub const BODY_HW: f32 = 21.0
 pub const BODY_H: f32 = 72.0
 
-// Roster IDs (6 playable characters; Volt is the Thunder Spear fighter)
-pub const CHAR_IGNIS: i32 = 0      // Solar Greatsword — Solar Meteor
-pub const CHAR_VOLT: i32 = 1       // Thunder Spear — Tempest Bolt
-pub const CHAR_GLACIA: i32 = 2     // Ice Sword — Glacier Shard (chills/slows)
-pub const CHAR_PYRELASH: i32 = 3   // Flaming Chains — Inferno Lash (long whip wave)
-pub const CHAR_BOOMBOX: i32 = 4    // Radio Box — Sonic Drop (bass shockwave)
-pub const CHAR_CRAGFIST: i32 = 5   // Stone Brawling Gloves — Boulder Slam
+// Roster IDs (6 playable characters)
+pub const CHAR_IGNIS: i32 = 0
+pub const CHAR_VOLT: i32 = 1
+pub const CHAR_GLACIA: i32 = 2
+pub const CHAR_PYRELASH: i32 = 3
+pub const CHAR_BOOMBOX: i32 = 4
+pub const CHAR_CRAGFIST: i32 = 5
 pub const CHAR_COUNT: i32 = 6
 
-// Max fighters
-pub const MAX_FIGHTERS: i32 = 4
-pub const MAX_FIGHTERS_U: u64 = 4u64
+// Max fighters (v3 supports 2..10 players)
+pub const MAX_FIGHTERS: i32 = 10
+pub const MAX_FIGHTERS_U: u64 = 10u64
 
 // Input button bitmask (shared between Blood and JS host)
 pub const BTN_JUMP: u32 = 1u32
@@ -135,6 +181,9 @@ pub const EV_VOID_FALL: u32 = 65536u32
 pub const EV_SUPER_ALT: u32 = 131072u32
 pub const EV_CHILL: u32 = 262144u32
 
+// Critical one-shot events routed over reliable control channel
+pub const EV_CRITICAL_MASK: u32 = EV_GBREAK | EV_SUPER_CAST | EV_SUPER_HIT | EV_KO | EV_WIN | EV_COUNTDOWN | EV_FIGHT | EV_VOID_FALL | EV_SUPER_ALT
+
 // Particle kinds
 pub const PK_SPARK: i32 = 0
 pub const PK_FIRE: i32 = 1
@@ -147,18 +196,22 @@ pub const PK_ICE: i32 = 7
 pub const PK_SONIC: i32 = 8
 pub const PK_STONE: i32 = 9
 
+// KO credit decay timer (5 seconds at 60 Hz)
+pub const LAST_HIT_DECAY: i32 = 300
+
 // ---------------------------------------------------------------------------
 // Flat 32-bit word layout (4 bytes per word, little-endian)
-// Active data spans words 0..1663 (6,656 bytes); buffer allocates 2,048 words (8,192 B)
+// Active data spans words 0..2863 (11,456 B); buffer allocates 4,096 words (16,384 B)
 // ---------------------------------------------------------------------------
 
-pub const STATE_WORDS: u64 = 2048u64
-pub const STATE_BYTES: u64 = 8192u64
-pub const SNAP_WORDS: u64 = 1664u64
+pub const STATE_WORDS: u64 = 4096u64
+pub const STATE_BYTES: u64 = 16384u64
+pub const SNAP_WORDS: u64 = 2864u64
+pub const SNAP_MAX_BYTES: u64 = 800u64
 
 // Header: words 0..31
 pub const H_MODE: u64 = 0u64
-pub const H_WINNER: u64 = 1u64          // 1 = Team 0 (Solar/Amber), 2 = Team 1 (Storm/Cyan)
+pub const H_WINNER: u64 = 1u64          // TEAM: 1=Solar, 2=Storm, 0=Draw; FFA: 1..10=slot+1, 0=Draw
 pub const H_DIFF: u64 = 2u64
 pub const H_FRAME: u64 = 3u64
 pub const H_HITSTOP: u64 = 4u64
@@ -167,7 +220,7 @@ pub const H_KO_FLASH: u64 = 6u64
 pub const H_KO_SIDE: u64 = 7u64         // 1=L, 2=R, 3=Top, 4=Void Bottom
 pub const H_KO_X: u64 = 8u64
 pub const H_KO_Y: u64 = 9u64
-pub const H_KO_WHO: u64 = 10u64         // 1..4
+pub const H_KO_WHO: u64 = 10u64         // 1..10 (slot + 1)
 pub const H_EVENTS: u64 = 11u64
 pub const H_RNG: u64 = 12u64
 pub const H_MATCH_F: u64 = 13u64
@@ -175,18 +228,31 @@ pub const H_COUNTDOWN: u64 = 14u64
 pub const H_CAM_X: u64 = 15u64
 pub const H_CAM_Y: u64 = 16u64
 pub const H_CAM_ZOOM: u64 = 17u64
-pub const H_MAP: u64 = 18u64            // 0 = Duel, 1 = 4P Citadel
-pub const H_ACTIVE_COUNT: u64 = 19u64   // 2 or 4
+pub const H_MAP: u64 = 18u64            // 0=Duel, 1=Citadel, 2=Colosseum
+pub const H_ACTIVE_COUNT: u64 = 19u64   // 2..10
 pub const H_STAGE_L: u64 = 20u64
 pub const H_STAGE_R: u64 = 21u64
 pub const H_STAGE_T: u64 = 22u64
-pub const H_WIN_CHAR: u64 = 23u64       // Winning fighter char ID (for emote/meme victory audio)
+pub const H_WIN_CHAR: u64 = 23u64       // Winning fighter char ID
 pub const H_EMOTE_T: u64 = 24u64        // Victory emote frame counter
-pub const H_TEAM_MODE: u64 = 25u64      // 1 = 2v2 teams (friendly fire off)
+pub const H_RULESET: u64 = 25u64        // 0=TEAM (Solar vs Storm), 1=FFA (solo)
+pub const H_ALIVE_COUNT: u64 = 26u64    // Count of fighters with F_STOCKS > 0
+pub const H_PART_CUR: u64 = 27u64       // O(1) circular ring cursor for particles
+pub const H_AFT_CUR: u64 = 28u64        // O(1) circular ring cursor for afterimages
+pub const H_POP_CUR: u64 = 29u64        // O(1) circular ring cursor for popups
+pub const H_PROJ_CUR: u64 = 30u64       // O(1) circular ring cursor for projectiles
 
-// Fighter blocks: 4 x 40 words (32..191)
-pub const F_BASE: u64 = 32u64
-pub const F_STRIDE: u64 = 40u64
+// Inputs: 10 x 4 words (32..71)
+pub const INP_BASE: u64 = 32u64
+pub const INP_STRIDE: u64 = 4u64
+pub const IN_MX: u64 = 0u64
+pub const IN_MY: u64 = 1u64
+pub const IN_BTN: u64 = 2u64
+pub const IN_SEQ: u64 = 3u64
+
+// Fighter blocks: 10 x 44 words (72..511)
+pub const F_BASE: u64 = 72u64
+pub const F_STRIDE: u64 = 44u64
 
 pub const F_X: u64 = 0u64
 pub const F_Y: u64 = 1u64
@@ -207,7 +273,7 @@ pub const F_ABUF: u64 = 15u64
 pub const F_INVULN: u64 = 16u64
 pub const F_HITSTUN: u64 = 17u64
 pub const F_HFLASH: u64 = 18u64
-pub const F_ATKHIT: u64 = 19u64
+pub const F_ATKHIT: u64 = 19u64         // 10-bit u32 cleave hit mask (1 << vic_idx)
 pub const F_DROP: u64 = 20u64
 pub const F_DODGE_CD: u64 = 21u64
 pub const F_DODGE_X: u64 = 22u64
@@ -221,14 +287,20 @@ pub const F_AI_MX: u64 = 29u64
 pub const F_AI_BTN: u64 = 30u64
 pub const F_KOS: u64 = 31u64
 pub const F_ACTIVE: u64 = 32u64
-pub const F_TEAM: u64 = 33u64
+pub const F_TEAM: u64 = 33u64           // TEAM: 0=Solar, 1=Storm; FFA: 0..9 unique per slot
 pub const F_CHAR: u64 = 34u64
 pub const F_IS_AI: u64 = 35u64
 pub const F_PREV_BTN: u64 = 36u64
 pub const F_CHILL: u64 = 37u64
+pub const F_LAST_HIT_BY: u64 = 38u64    // 0=none, 1..10=attacker slot+1
+pub const F_PLACE: u64 = 39u64          // 1..10 placement (1=winner)
+pub const F_COLOR_IDX: u64 = 40u64      // Skin variant index (0=default, 1..3=alt skins for duplicates)
+pub const F_LAST_HIT_T: u64 = 41u64     // Decay timer for F_LAST_HIT_BY (300 ticks = 5s)
+pub const F_HITSTOP: u64 = 42u64        // Per-fighter hitstop frames
+pub const F_PRE_KO_DMG: u64 = 43u64     // Saved damage for simultaneous mutual-KO tiebreaks
 
-// Active hitboxes: 4 x 8 words (192..223)
-pub const HB_BASE: u64 = 192u64
+// Active hitboxes: 10 x 8 words (512..591)
+pub const HB_BASE: u64 = 512u64
 pub const HB_STRIDE: u64 = 8u64
 pub const HB_ACTIVE: u64 = 0u64
 pub const HB_X: u64 = 1u64
@@ -239,12 +311,12 @@ pub const HB_KIND: u64 = 5u64
 pub const HB_AGE: u64 = 6u64
 pub const HB_CHAR: u64 = 7u64
 
-// Projectiles: 16 x 8 words (224..351)
-pub const PROJ_BASE: u64 = 224u64
-pub const PROJ_COUNT: u64 = 16u64
+// Projectiles: 32 x 8 words (592..847)
+pub const PROJ_BASE: u64 = 592u64
+pub const PROJ_COUNT: u64 = 32u64
 pub const PROJ_STRIDE: u64 = 8u64
-pub const PR_KIND: u64 = 0u64          // 1=Fireball, 2=VoltBolt, 3=IceShard, 4=FireChain, 5=SonicWave, 6=Boulder
-pub const PR_OWNER: u64 = 1u64         // 1..4 (fighter index + 1)
+pub const PR_KIND: u64 = 0u64           // 1=Fireball, 2=VoltBolt, 3=IceShard, 4=FireChain, 5=SonicWave, 6=Boulder
+pub const PR_OWNER: u64 = 1u64          // 1..10 (fighter index + 1)
 pub const PR_X: u64 = 2u64
 pub const PR_Y: u64 = 3u64
 pub const PR_VX: u64 = 4u64
@@ -252,9 +324,9 @@ pub const PR_VY: u64 = 5u64
 pub const PR_RAD: u64 = 6u64
 pub const PR_LIFE: u64 = 7u64
 
-// Afterimages: 24 x 6 words (352..495)
-pub const AFT_BASE: u64 = 352u64
-pub const AFT_COUNT: u64 = 24u64
+// Afterimages: 40 x 6 words (848..1087)
+pub const AFT_BASE: u64 = 848u64
+pub const AFT_COUNT: u64 = 40u64
 pub const AFT_STRIDE: u64 = 6u64
 pub const AF_ACTIVE: u64 = 0u64
 pub const AF_CHAR: u64 = 1u64
@@ -263,9 +335,9 @@ pub const AF_Y: u64 = 3u64
 pub const AF_ALPHA: u64 = 4u64
 pub const AF_FACE: u64 = 5u64
 
-// Particles: 128 x 8 words (496..1519)
-pub const PART_BASE: u64 = 496u64
-pub const PART_COUNT: u64 = 128u64
+// Particles: 192 x 8 words (1088..2623)
+pub const PART_BASE: u64 = 1088u64
+pub const PART_COUNT: u64 = 192u64
 pub const PART_STRIDE: u64 = 8u64
 pub const PT_ACTIVE: u64 = 0u64
 pub const PT_KIND: u64 = 1u64
@@ -276,9 +348,9 @@ pub const PT_VY: u64 = 5u64
 pub const PT_SIZE: u64 = 6u64
 pub const PT_LIFE: u64 = 7u64
 
-// Damage popups: 24 x 6 words (1520..1663)
-pub const POP_BASE: u64 = 1520u64
-pub const POP_COUNT: u64 = 24u64
+// Damage popups: 40 x 6 words (2624..2863)
+pub const POP_BASE: u64 = 2624u64
+pub const POP_COUNT: u64 = 40u64
 pub const POP_STRIDE: u64 = 6u64
 pub const PP_ACTIVE: u64 = 0u64
 pub const PP_X: u64 = 1u64
@@ -288,24 +360,20 @@ pub const PP_TEAM: u64 = 4u64
 pub const PP_LIFE: u64 = 5u64
 
 // ---------------------------------------------------------------------------
-// Zero-allocation little-endian word accessors on flat [u8] buffer
+// Zero-allocation little-endian word accessors (overflow-safe bounds guards)
 // ---------------------------------------------------------------------------
 
 @inline @overflow(wrap)
 pub fn rd_u32(s: [u8], word: u64) -> u32 {
-    let o: u64 = word * 4u64
-    if o + 4u64 > s.len() { return 0u32 }
-    std.bytes.load_u32_le(s, o)
+    if s.len() < 4u64 || word >= s.len() / 4u64 { return 0u32 }
+    std.bytes.load_u32_le(s, word * 4u64)
 }
 
 @inline @overflow(wrap)
 pub fn wr_u32(mut s: [u8], word: u64, v: u32) {
+    if s.len() < 4u64 || word >= s.len() / 4u64 { return }
     let o: u64 = word * 4u64
-    if o + 4u64 > s.len() { return }
-    s[o] = (v & 0xffu32).to_u8()
-    s[o + 1u64] = ((v >> 8u32) & 0xffu32).to_u8()
-    s[o + 2u64] = ((v >> 16u32) & 0xffu32).to_u8()
-    s[o + 3u64] = ((v >> 24u32) & 0xffu32).to_u8()
+    std.bytes.store_u32_le_slice(mut s, o, v)
 }
 
 @inline @overflow(wrap)
@@ -349,6 +417,21 @@ pub fn max_f32(a: f32, b: f32) -> f32 {
 }
 
 @inline @overflow(wrap)
+pub fn clamp_to_i16(v: f32, lo: f32, hi: f32) -> i16 {
+    clamp_f32(v, lo, hi).to_i32().to_i16()
+}
+
+@inline @overflow(wrap)
+pub fn clamp_to_u16(v: f32, lo: f32, hi: f32) -> u16 {
+    clamp_f32(v, lo, hi).to_u32().to_u16()
+}
+
+@inline @overflow(wrap)
+pub fn clamp_to_u8(v: f32, lo: f32, hi: f32) -> u8 {
+    clamp_f32(v, lo, hi).to_u32().to_u8()
+}
+
+@inline @overflow(wrap)
 pub fn rng_next(mut s: [u8]) -> u32 {
     let x: u32 = rd_u32(s, H_RNG)
     if x == 0u32 { x = 0x9e37_79b9u32 }
@@ -372,6 +455,11 @@ pub fn emit_event(mut s: [u8], bit: u32) {
 }
 
 @inline
+pub fn inp_base(idx: i32) -> u64 {
+    INP_BASE + idx.to_u64() * INP_STRIDE
+}
+
+@inline
 pub fn f_base(idx: i32) -> u64 {
     F_BASE + idx.to_u64() * F_STRIDE
 }
@@ -382,16 +470,8 @@ pub fn hb_base(idx: i32) -> u64 {
 }
 
 @inline
-pub fn char_particle(char_id: i32) -> i32 {
-    if char_id == CHAR_IGNIS || char_id == CHAR_PYRELASH {
-        PK_FIRE
-    } else if char_id == CHAR_VOLT {
-        PK_BOLT
-    } else if char_id == CHAR_GLACIA {
-        PK_ICE
-    } else if char_id == CHAR_BOOMBOX {
-        PK_SONIC
-    } else {
-        PK_STONE
-    }
+pub fn is_enemy(ruleset: i32, atk_idx: i32, vic_idx: i32, atk_team: i32, vic_team: i32) -> bool {
+    if atk_idx == vic_idx { false }
+    else if ruleset == RULESET_FFA { true }
+    else { atk_team != vic_team }
 }

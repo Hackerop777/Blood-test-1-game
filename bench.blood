@@ -1,0 +1,30 @@
+namespace skyforge
+
+// ---------------------------------------------------------------------------
+// Blood benchmarks: measure exact 60 Hz tick cost across 2P, 4P, and 10P
+// Run: blood bench -k step
+// ---------------------------------------------------------------------------
+
+priv fn bench_step_n(mut b: std.perf.Bencher, map_id: i32, ruleset: i32, count: i32) -> u64 {
+    let buf = std.bytes.Bytes.zeroed(STATE_BYTES)
+    let s = buf.slice_mut(0u64, STATE_BYTES)
+    init_world_v3(mut s, 1u32, MODE_TITLE, 424242u32, map_id, ruleset, count)
+    let acc: u64 = 0u64
+    while b.step() {
+        step_world(mut s)
+        acc = acc.wrapping_add(rd_u32(s, H_FRAME).to_u64())
+    }
+    acc
+}
+
+pub fn bench_step_2p(mut b: std.perf.Bencher) -> u64 {
+    bench_step_n(mut b, MAP_DUEL, RULESET_TEAM, 2)
+}
+
+pub fn bench_step_4p(mut b: std.perf.Bencher) -> u64 {
+    bench_step_n(mut b, MAP_CITADEL, RULESET_TEAM, 4)
+}
+
+pub fn bench_step_10p(mut b: std.perf.Bencher) -> u64 {
+    bench_step_n(mut b, MAP_COLOSSEUM, RULESET_FFA, 10)
+}
