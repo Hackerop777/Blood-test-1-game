@@ -104,6 +104,8 @@
 | **Superpower** | **`SUP`** *(live radial charge ring)* | `U`/`I`/`Shift` | `0` |
 | **Pause / Rematch** | Top-bar pause icon | `P`/`Esc` · `R` | `P`/`Esc` |
 
+> **Mobile Fullscreen & Multi-Touch:** Touch controls use direct `TouchEvent` tracking (`e.touches`) with independent joystick + multi-button holds and thumb slide-to-press, paired with move-while-attacking physics in Blood so moving and attacking stay fluid simultaneously. Starting a match on phones requests **fullscreen + landscape lock** (with a rotating-phone prompt and `"Play vertically anyway"` fallback for browsers like iOS Safari).
+
 <img src="./assets/divider.svg" alt="" width="100%" />
 
 ## 🚀 Deploy to Vercel

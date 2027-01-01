@@ -56,6 +56,7 @@
   const btnCancelRoom = document.getElementById("btn-cancel-room");
 
   const btnPause = document.getElementById("btn-pause");
+  const btnFullscreen = document.getElementById("btn-fullscreen");
   const btnResume = document.getElementById("btn-resume");
   const btnRestart = document.getElementById("btn-restart");
   const btnTitle = document.getElementById("btn-title");
@@ -66,6 +67,12 @@
   const diffButtons = Array.from(document.querySelectorAll(".diff-btn[data-diff]"));
   const kbdLegend = document.getElementById("kbd-legend");
 
+  const overlayRotate = document.getElementById("overlay-rotate");
+  const btnRotateGo = document.getElementById("btn-rotate-go");
+  const btnRotateSkip = document.getElementById("btn-rotate-skip");
+  const fsChip = document.getElementById("fs-chip");
+
+  const touchControls = document.getElementById("touch-controls");
   const joyZone = document.getElementById("joystick-zone");
   const joyBase = document.getElementById("joystick-base");
   const joyKnob = document.getElementById("joystick-knob");
@@ -98,6 +105,13 @@
   }
   applyTouchUI();
 
+  // Fullscreen & orientation state
+  const fsSupported = Boolean(
+    document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen
+  );
+  let allowPortrait = false;
+  let autoPausedForRotate = false;
+
   // Ephemeral in-memory player state (NEVER saved to localStorage/cookies/DB!)
   let myChar = 0;
   let roomMaxPlayers = 2;
@@ -120,8 +134,9 @@
 
   // Input state
   const keys = new Set();
-  const activeTouchBtns = new Map();
-  let touchMoveX = 0, touchMoveY = 0, joyPointerId = null;
+  let activeTouchBtns = new Map(); // touch.identifier -> { bit, btn }
+  let touchMoveX = 0, touchMoveY = 0, joyTouchId = null;
+  let mouseJoyActive = false, mouseBtnBit = 0;
 
   function renderLobbyRoster(players, maxP) {
     lobbyRoster.innerHTML = "";
@@ -317,15 +332,108 @@
   }
 
   function clearInputs() {
-    keys.clear(); activeTouchBtns.clear();
+    keys.clear();
+    activeTouchBtns.clear();
+    mouseBtnBit = 0;
     for (const b of touchActionBtns) b.classList.remove("pressed");
     resetJoystick();
+  }
+
+  function isFullscreen() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+  function isPortraitViewport() {
+    return window.innerHeight > window.innerWidth && window.innerWidth <= 900;
+  }
+
+  function syncFullscreenUI() {
+    const active = isFullscreen();
+    if (btnFullscreen) {
+      btnFullscreen.hidden = !fsSupported;
+      btnFullscreen.setAttribute("aria-pressed", String(active));
+      btnFullscreen.title = active ? "Exit Fullscreen" : "Enter Fullscreen";
+    }
+    document.body.classList.toggle("is-fs", active);
+    document.body.classList.toggle("not-fs", !active);
+    if (fsChip) {
+      const showChip = touchEnabled && i32 && i32[0] === MODE_PLAY && fsSupported && !active && overlayRotate.hidden;
+      fsChip.hidden = !showChip;
+    }
+  }
+
+  async function enterFullscreenAndLandscape() {
+    const el = document.documentElement;
+    if (fsSupported && !isFullscreen()) {
+      try {
+        if (el.requestFullscreen) {
+          try { await el.requestFullscreen({ navigationUI: "hide" }); }
+          catch (_) { await el.requestFullscreen(); }
+        } else if (el.webkitRequestFullscreen) {
+          el.webkitRequestFullscreen();
+        }
+      } catch (_) {}
+    }
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        await screen.orientation.lock("landscape");
+      }
+    } catch (_) {}
+    renderer.resize();
+    syncFullscreenUI();
+    updateOrientationPrompt();
+    setTimeout(() => { renderer.resize(); syncFullscreenUI(); updateOrientationPrompt(); }, 180);
+  }
+
+  function toggleFullscreen() {
+    if (isFullscreen()) {
+      try {
+        if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } catch (_) {}
+      try { screen.orientation?.unlock?.(); } catch (_) {}
+      setTimeout(() => { renderer.resize(); syncFullscreenUI(); }, 120);
+    } else {
+      enterFullscreenAndLandscape();
+    }
+  }
+
+  function updateOrientationPrompt() {
+    const inActiveMatch = Boolean(i32 && (i32[0] === MODE_PLAY || autoPausedForRotate));
+    const portrait = isPortraitViewport();
+    if (!portrait) allowPortrait = false;
+    const shouldShow = inActiveMatch && touchEnabled && portrait && !allowPortrait;
+
+    if (shouldShow) {
+      if (overlayRotate.hidden) {
+        clearInputs();
+        overlayRotate.hidden = false;
+        if (wasm && i32[0] === MODE_PLAY && playKind !== "online") {
+          wasm.sf_set_paused(statePtr, stateSize, 1);
+          autoPausedForRotate = true;
+          syncViews();
+        }
+      }
+      if (!overlayPause.hidden && autoPausedForRotate) overlayPause.hidden = true;
+    } else if (!overlayRotate.hidden) {
+      overlayRotate.hidden = true;
+      if (autoPausedForRotate) {
+        autoPausedForRotate = false;
+        if (wasm && i32 && i32[0] === MODE_PAUSED) {
+          wasm.sf_set_paused(statePtr, stateSize, 0);
+          syncViews();
+          updateOverlays(i32[0]);
+        }
+      }
+      renderer.resize();
+    }
+    syncFullscreenUI();
   }
 
   function startConfiguredMatch(mode, mapId, slots) {
     if (!wasm) return;
     audio.unlock();
     audio.stopVictory();
+    autoPausedForRotate = false;
     clearInputs();
     const seed = ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0) || 1;
     wasm.sf_setup_match(statePtr, stateSize, difficulty, mode === MODE_PLAY ? 1 : 0, mapId, slots.length, seed);
@@ -342,6 +450,9 @@
   function startTitleDemo() {
     net.close(true);
     hudPingEl.hidden = true;
+    autoPausedForRotate = false;
+    allowPortrait = false;
+    overlayRotate.hidden = true;
     playKind = "cpu";
     activeCount = 2;
     activeLabels = ["AI", "AI", "", ""];
@@ -352,6 +463,7 @@
   }
 
   function startPlayFromTab() {
+    if (touchEnabled) enterFullscreenAndLandscape();
     const is4p = selectedTab === "team_cpu";
     playKind = is4p ? "team_cpu" : "cpu";
     activeCount = is4p ? 4 : 2;
@@ -377,6 +489,7 @@
   }
 
   function startLocal2P() {
+    if (touchEnabled) enterFullscreenAndLandscape();
     playKind = "local";
     activeCount = 2;
     const c2 = (myChar + 1) % 6;
@@ -394,6 +507,7 @@
     if (mode !== MODE_PLAY && mode !== MODE_PAUSED) return;
     const nextPause = typeof force === "boolean" ? force : mode === MODE_PLAY;
     if (net.isGuest() && !fromRemote) { net.sendPause(nextPause); return; }
+    autoPausedForRotate = false;
     wasm.sf_set_paused(statePtr, stateSize, nextPause ? 1 : 0);
     if (nextPause) clearInputs();
     syncViews();
@@ -413,8 +527,9 @@
     hudPingEl.hidden = !net.isGuest();
 
     overlayTitle.hidden = mode !== MODE_TITLE || !overlayLobby.hidden;
-    overlayPause.hidden = mode !== MODE_PAUSED;
+    overlayPause.hidden = mode !== MODE_PAUSED || autoPausedForRotate;
     overlayOver.hidden = mode !== MODE_OVER;
+    updateOrientationPrompt();
 
     if (mode === MODE_OVER && lastMode !== MODE_OVER) {
       const winner = i32[1]; // 1=Team 0 (Solar), 2=Team 1 (Storm)
@@ -503,13 +618,14 @@
     keys.add(e.code);
   }, { passive: false });
   window.addEventListener("keyup", (e) => keys.delete(e.code));
-  window.addEventListener("blur", () => keys.clear());
+  window.addEventListener("blur", () => clearInputs());
+  document.addEventListener("visibilitychange", () => { if (document.hidden) clearInputs(); });
 
-  function updateJoystickFromEvent(e) {
+  function updateJoystickFromXY(clientX, clientY) {
     const rect = joyBase.getBoundingClientRect();
-    const maxR = rect.width * 0.36;
-    let dx = e.clientX - (rect.left + rect.width * 0.5);
-    let dy = e.clientY - (rect.top + rect.height * 0.5);
+    const maxR = Math.max(18, rect.width * 0.36);
+    let dx = clientX - (rect.left + rect.width * 0.5);
+    let dy = clientY - (rect.top + rect.height * 0.5);
     const dist = Math.hypot(dx, dy);
     if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
     joyKnob.style.transform = `translate(calc(-50% + ${dx.toFixed(1)}px), calc(-50% + ${dy.toFixed(1)}px))`;
@@ -517,38 +633,111 @@
     touchMoveY = Math.round((dy / maxR) * 100);
   }
   function resetJoystick() {
-    joyPointerId = null; touchMoveX = 0; touchMoveY = 0;
+    joyTouchId = null; mouseJoyActive = false;
+    touchMoveX = 0; touchMoveY = 0;
     joyZone.classList.remove("active");
     joyKnob.style.transform = "translate(-50%, -50%)";
   }
+  function syncTouchBtnClasses() {
+    let mask = mouseBtnBit;
+    for (const entry of activeTouchBtns.values()) mask |= entry.bit;
+    for (const btn of touchActionBtns) {
+      const bit = Number(btn.dataset.btn);
+      btn.classList.toggle("pressed", (mask & bit) !== 0);
+    }
+  }
+  function isInsideRect(rect, x, y, pad) {
+    return x >= rect.left - pad && x <= rect.right + pad && y >= rect.top - pad && y <= rect.bottom + pad;
+  }
+  function findActionBtnAt(x, y, prevEntry) {
+    const el = document.elementFromPoint(x, y);
+    const direct = el && el.closest ? el.closest(".tbtn") : null;
+    if (direct) return { bit: Number(direct.dataset.btn), btn: direct };
+    // Small hysteresis prevents dropping a held button if the thumb rocks slightly past its edge
+    if (prevEntry && prevEntry.btn) {
+      const r = prevEntry.btn.getBoundingClientRect();
+      const cx = r.left + r.width * 0.5;
+      const cy = r.top + r.height * 0.5;
+      if (Math.hypot(x - cx, y - cy) <= r.width * 0.5 + 16) return prevEntry;
+    }
+    return null;
+  }
+
+  // Authoritative multi-touch handler: derives joystick + ALL held buttons from e.touches every event
+  // so steering and tapping/holding/sliding action buttons never disconnect each other on iOS or Android.
+  function syncTouches(ev, isStart) {
+    const touches = ev.touches;
+    const joyRect = joyZone.getBoundingClientRect();
+    let joyFound = false;
+    const nextBtnMap = new Map();
+
+    for (let i = 0; i < touches.length; i++) {
+      const t = touches[i];
+      if (joyTouchId !== null && t.identifier === joyTouchId) {
+        joyFound = true;
+        updateJoystickFromXY(t.clientX, t.clientY);
+        continue;
+      }
+      if (joyTouchId === null && isStart && isInsideRect(joyRect, t.clientX, t.clientY, 18)) {
+        joyTouchId = t.identifier;
+        joyFound = true;
+        joyZone.classList.add("active");
+        updateJoystickFromXY(t.clientX, t.clientY);
+        continue;
+      }
+      const prev = activeTouchBtns.get(t.identifier) || null;
+      const hit = findActionBtnAt(t.clientX, t.clientY, prev);
+      if (hit) nextBtnMap.set(t.identifier, hit);
+    }
+
+    if (joyTouchId !== null && !joyFound) resetJoystick();
+    activeTouchBtns = nextBtnMap;
+    syncTouchBtnClasses();
+  }
+
+  const onTouchEvent = (e) => {
+    e.preventDefault();
+    const isStart = e.type === "touchstart";
+    if (isStart) audio.unlock();
+    syncTouches(e, isStart);
+  };
+  touchControls.addEventListener("touchstart", onTouchEvent, { passive: false });
+  touchControls.addEventListener("touchmove", onTouchEvent, { passive: false });
+  touchControls.addEventListener("touchend", onTouchEvent, { passive: false });
+  touchControls.addEventListener("touchcancel", onTouchEvent, { passive: false });
+  touchControls.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  // Desktop mouse-only fallback when user manually toggles Touch Controls ON
   joyZone.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse") return;
     e.preventDefault(); audio.unlock();
-    if (joyPointerId !== null) return;
-    joyPointerId = e.pointerId; joyZone.classList.add("active");
+    mouseJoyActive = true; joyZone.classList.add("active");
     try { joyZone.setPointerCapture(e.pointerId); } catch (_) {}
-    updateJoystickFromEvent(e);
+    updateJoystickFromXY(e.clientX, e.clientY);
   });
-  joyZone.addEventListener("pointermove", (e) => { if (e.pointerId === joyPointerId) { e.preventDefault(); updateJoystickFromEvent(e); } });
-  const endJoy = (e) => { if (e.pointerId === joyPointerId) resetJoystick(); };
-  joyZone.addEventListener("pointerup", endJoy); joyZone.addEventListener("pointercancel", endJoy); joyZone.addEventListener("lostpointercapture", endJoy);
+  joyZone.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse" || !mouseJoyActive) return;
+    e.preventDefault(); updateJoystickFromXY(e.clientX, e.clientY);
+  });
+  const endMouseJoy = (e) => { if (e.pointerType === "mouse" && mouseJoyActive) resetJoystick(); };
+  joyZone.addEventListener("pointerup", endMouseJoy);
+  joyZone.addEventListener("pointercancel", endMouseJoy);
 
   for (const btn of touchActionBtns) {
     const bit = Number(btn.dataset.btn);
     btn.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse") return;
       e.preventDefault(); audio.unlock();
-      try { btn.setPointerCapture(e.pointerId); } catch (_) {}
-      activeTouchBtns.set(e.pointerId, bit);
-      btn.classList.add("pressed");
+      mouseBtnBit |= bit; syncTouchBtnClasses();
     });
-    const rel = (e) => {
-      activeTouchBtns.delete(e.pointerId);
-      let held = false;
-      for (const v of activeTouchBtns.values()) if (v === bit) { held = true; break; }
-      if (!held) btn.classList.remove("pressed");
+    const relMouse = (e) => {
+      if (e.pointerType !== "mouse") return;
+      mouseBtnBit &= ~bit; syncTouchBtnClasses();
     };
-    btn.addEventListener("pointerup", rel); btn.addEventListener("pointercancel", rel); btn.addEventListener("lostpointercapture", rel);
+    btn.addEventListener("pointerup", relMouse);
+    btn.addEventListener("pointercancel", relMouse);
+    btn.addEventListener("pointerleave", relMouse);
   }
-  document.getElementById("touch-controls").addEventListener("contextmenu", (e) => e.preventDefault());
 
   function cancelLobby() {
     net.close(true);
@@ -559,6 +748,7 @@
 
   function handleRematch() {
     audio.stopVictory();
+    if (touchEnabled) enterFullscreenAndLandscape();
     if (playKind === "online" && net.isGuest()) {
       net.sendRematch();
       showToast("Rematch requested…", 1800);
@@ -639,17 +829,46 @@
     audio.setMuted(next);
     btnMute.setAttribute("aria-pressed", String(next));
   });
+  btnFullscreen.addEventListener("click", () => {
+    audio.unlock();
+    toggleFullscreen();
+  });
+  fsChip.addEventListener("click", () => {
+    audio.unlock();
+    enterFullscreenAndLandscape();
+  });
+  btnRotateGo.addEventListener("click", async () => {
+    audio.unlock();
+    await enterFullscreenAndLandscape();
+    if (isPortraitViewport()) {
+      showToast("Turn your phone sideways to play in landscape!", 2600);
+    }
+  });
+  btnRotateSkip.addEventListener("click", () => {
+    allowPortrait = true;
+    updateOrientationPrompt();
+  });
   btnTouchToggle.addEventListener("click", () => {
     touchEnabled = !touchEnabled;
-    if (!touchEnabled) { activeTouchBtns.clear(); resetJoystick(); }
+    if (!touchEnabled) { activeTouchBtns.clear(); mouseBtnBit = 0; resetJoystick(); }
     applyTouchUI();
+    updateOrientationPrompt();
   });
   for (const b of diffButtons) b.addEventListener("click", () => { audio.unlock(); setDifficulty(Number(b.dataset.diff)); });
-  window.addEventListener("resize", () => renderer.resize());
+
+  const onViewportChange = () => {
+    renderer.resize();
+    updateOrientationPrompt();
+  };
+  window.addEventListener("resize", onViewportChange);
+  window.addEventListener("orientationchange", () => setTimeout(onViewportChange, 120));
+  screen.orientation?.addEventListener?.("change", () => setTimeout(onViewportChange, 60));
+  document.addEventListener("fullscreenchange", onViewportChange);
+  document.addEventListener("webkitfullscreenchange", onViewportChange);
 
   // ---- Input Samplers ----
   function sampleSingle(includeArrows = true) {
-    let mx = 0, my = 0, btn = 0;
+    let mx = 0, my = 0, btn = mouseBtnBit;
     if (keys.has("KeyA") || (includeArrows && keys.has("ArrowLeft"))) mx -= 100;
     if (keys.has("KeyD") || (includeArrows && keys.has("ArrowRight"))) mx += 100;
     if (keys.has("KeyS") || (includeArrows && keys.has("ArrowDown"))) { my = 100; btn |= BTN_DOWN; }
@@ -661,7 +880,7 @@
     if (Math.abs(touchMoveX) > Math.abs(mx)) mx = touchMoveX;
     if (Math.abs(touchMoveY) > Math.abs(my)) my = touchMoveY;
     if (touchMoveY > 58) btn |= BTN_DOWN;
-    for (const bit of activeTouchBtns.values()) btn |= bit;
+    for (const entry of activeTouchBtns.values()) btn |= entry.bit;
     return { mx: Math.max(-100, Math.min(100, mx)), my: Math.max(-100, Math.min(100, my)), btn: btn >>> 0 };
   }
 

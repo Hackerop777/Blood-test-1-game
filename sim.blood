@@ -549,7 +549,16 @@ priv fn step_fighter(mut s: [u8], idx: i32, move_x: i32, move_y: i32, btn: u32) 
             wr_f32(mut s, b + F_VX, vx * 0.5)
         }
     } else if st == ST_LIGHT {
-        if ground == 1 { vx *= GND_FRIC } else { vx = clamp_f32(vx + mx_f * AIR_ACCEL * 0.5, 0.0 - air_spd, air_spd) }
+        if ground == 1 {
+            if mx_f != 0.0 {
+                let target: f32 = mx_f * run_spd * 0.64
+                vx += (target - vx) * 0.28
+            } else {
+                vx *= GND_FRIC
+            }
+        } else {
+            vx = clamp_f32(vx + mx_f * AIR_ACCEL * 0.85, 0.0 - air_spd, air_spd)
+        }
         vy = min_f32(vy + GRAVITY, if down_held && vy > 0.0 { FAST_FALL } else { MAX_FALL })
         let ls: i32 = if ch == CHAR_GLACIA { 2 } else { LIGHT_START }
         if sf >= ls && sf < ls + LIGHT_ACTIVE {
@@ -568,7 +577,16 @@ priv fn step_fighter(mut s: [u8], idx: i32, move_x: i32, move_y: i32, btn: u32) 
             set_state(mut s, b, if ground == 1 { ST_IDLE } else { ST_AIR })
         }
     } else if st == ST_HEAVY {
-        if ground == 1 { vx *= 0.80 } else { vx = clamp_f32(vx + mx_f * AIR_ACCEL * 0.4, 0.0 - air_spd, air_spd) }
+        if ground == 1 {
+            if mx_f != 0.0 {
+                let target: f32 = mx_f * run_spd * 0.44
+                vx += (target - vx) * 0.22
+            } else {
+                vx *= 0.80
+            }
+        } else {
+            vx = clamp_f32(vx + mx_f * AIR_ACCEL * 0.65, 0.0 - air_spd, air_spd)
+        }
         vy = min_f32(vy + GRAVITY, if down_held && vy > 0.0 { FAST_FALL } else { MAX_FALL })
         if sf >= HEAVY_START && sf < HEAVY_START + HEAVY_ACTIVE {
             let dir: f32 = facing.to_f32()
@@ -586,7 +604,12 @@ priv fn step_fighter(mut s: [u8], idx: i32, move_x: i32, move_y: i32, btn: u32) 
             set_state(mut s, b, if ground == 1 { ST_IDLE } else { ST_AIR })
         }
     } else if st == ST_SUPER {
-        vx *= if ground == 1 { 0.72 } else { 0.90 }
+        if mx_f != 0.0 && sf < SUPER_START {
+            let target: f32 = mx_f * run_spd * 0.35
+            vx += (target - vx) * 0.20
+        } else {
+            vx *= if ground == 1 { 0.74 } else { 0.90 }
+        }
         vy = min_f32(vy + GRAVITY * 0.35, 5.0)
         if sf == SUPER_START {
             let dir: f32 = facing.to_f32()

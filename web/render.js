@@ -136,9 +136,9 @@
       let padBot = 56;
       let padSide = 20;
       if (isCompactLand) {
-        padTop = 60;
-        padBot = touchOn && mode === 1 ? 148 : 42;
-        padSide = 14;
+        padTop = 52;
+        padBot = touchOn && mode === 1 ? 112 : 38;
+        padSide = 12;
       } else if (isPortrait) {
         padTop = 84;
         padBot = touchOn && mode === 1 ? 214 : 44;
@@ -156,8 +156,8 @@
 
       const safeL = stageL - (isBig ? 50 : 45);
       const safeR = stageR + (isBig ? 50 : 45);
-      const safeT = isCompactLand ? (isBig ? 175 : 205) : (isBig ? 145 : 180);
-      const safeB = isCompactLand ? stageT + 65 : stageT + 184;
+      const safeT = isCompactLand ? (isBig ? 172 : 204) : (isBig ? 145 : 180);
+      const safeB = isCompactLand ? stageT + 56 : stageT + 184;
 
       const maxFitScale = Math.min(availW / (safeR - safeL), availH / (safeB - safeT));
       const scale = Math.min(maxFitScale, maxFitScale * (0.94 + Math.min(camZoom, 1.06) * 0.06));
